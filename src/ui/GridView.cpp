@@ -122,8 +122,33 @@ void letterbox(float boxWidth, float boxHeight, float contentWidth, float conten
     offset = ImVec2((boxWidth - size.x) * 0.5f, (boxHeight - size.y) * 0.5f);
 }
 
+void drawPeople(const CareState& state, ImVec2 origin, ImVec2 size, ImVec2 uv0, ImVec2 uv1) {
+    auto* draw = ImGui::GetWindowDrawList();
+    auto project = [&](float x, float y) {
+        return ImVec2(origin.x + (x-uv0.x)*size.x/(uv1.x-uv0.x),
+                      origin.y + (y-uv0.y)*size.y/(uv1.y-uv0.y));
+    };
+    constexpr int limbs[][2] = {{0,1},{0,2},{1,3},{2,4},{5,6},{5,7},{7,9},{6,8},{8,10},
+                                {5,11},{6,12},{11,12},{11,13},{13,15},{12,14},{14,16}};
+    draw->PushClipRect(origin, {origin.x+size.x, origin.y+size.y}, true);
+    for (const auto& person : state.detections.people) {
+        const auto color = careColor(person.pose == CarePose::ToiletOrOffBed ? 2 :
+                                     person.pose == CarePose::SitUp ? 1 : 0);
+        draw->AddRect(project(person.left, person.top), project(person.right, person.bottom),
+                      color, 0, 2);
+        for (auto& limb : limbs) {
+            const auto& a = person.joints[limb[0]];
+            const auto& b = person.joints[limb[1]];
+            if (a.confidence >= .35f && b.confidence >= .35f)
+                draw->AddLine(project(a.x,a.y), project(b.x,b.y), color, 2.f);
+        }
+    }
+    draw->PopClipRect();
+}
+
 void editZones(App& app, CameraStream& stream, ImVec2 origin, ImVec2 size) {
     auto& config = stream.config.elderCare;
+    const auto shift = stream.care.detector.offset();
     CareZone* zones[] = {&config.bedZone, &config.sitUpZone, &config.toiletFloorZone};
     auto* draw = ImGui::GetWindowDrawList();
     for (int z = 0; z < 3; ++z) {
@@ -131,7 +156,8 @@ void editZones(App& app, CameraStream& stream, ImVec2 origin, ImVec2 size) {
         for (int i = 0; i < 5; ++i) {
             auto& p = (*zones[z])[i];
             auto& pos = points[i];
-            pos = {origin.x + size.x*p[0], origin.y + size.y*p[1]};
+            pos = {origin.x + size.x*std::clamp(p[0]+shift[0], 0.f, 1.f),
+                   origin.y + size.y*std::clamp(p[1]+shift[1], 0.f, 1.f)};
             ImGui::PushID(z * 5 + i);
             ImGui::SetCursorScreenPos({pos.x - 8, pos.y - 8});
             ImGui::InvisibleButton("##corner", {16, 16});
@@ -139,8 +165,8 @@ void editZones(App& app, CameraStream& stream, ImVec2 origin, ImVec2 size) {
                 ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
             if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
                 const auto mouse = ImGui::GetMousePos();
-                p[0] = std::clamp((mouse.x - origin.x) / size.x, 0.f, 1.f);
-                p[1] = std::clamp((mouse.y - origin.y) / size.y, 0.f, 1.f);
+                p[0] = std::clamp((mouse.x - origin.x) / size.x - shift[0], 0.f, 1.f);
+                p[1] = std::clamp((mouse.y - origin.y) / size.y - shift[1], 0.f, 1.f);
             }
             if (ImGui::IsItemDeactivated()) saveElderCare(app, stream);
             ImGui::PopID();
@@ -235,6 +261,9 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             drawList->AddCallback(useMipSampler, app.gpu().mipSampler());
             ImGui::Image(reinterpret_cast<ImTextureID>(stream.texture.view()), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
+            if (stream.config.elderCare.showPose && stream.config.elderCare.useOnnx &&
+                static_cast<int64_t>(GetTickCount64()) - stream.care.resultFrame <= 1200)
+                drawPeople(stream.care, imageOrigin, drawSize, uv0, uv1);
             if (editing) editZones(app, stream, imageOrigin, drawSize);
         } else {
             const char* note = !stream.config.enabled ? i18n::tr("Disabled")

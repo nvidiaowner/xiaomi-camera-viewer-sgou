@@ -65,6 +65,28 @@ configure_file(src/app/app.manifest.in "${APP_MANIFEST}" @ONLY)
 configure_file(bridge/versioninfo.rc.in "${BRIDGE_VERSION_RC}" @ONLY)
 
 set(THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+set(ORT_DIR "${THIRD_PARTY}/onnxruntime/${XV_ARCHITECTURE}")
+set(POSE_FILES)
+foreach(asset "${ORT_DIR}/lib/onnxruntime.dll" "${THIRD_PARTY}/models/yolo11n-pose.onnx")
+    if(EXISTS "${asset}")
+        list(APPEND POSE_FILES "${asset}")
+    endif()
+endforeach()
+if(POSE_FILES)
+    # The viewer and native tests share the same flat configuration directory.
+    add_custom_target(stage_care_pose
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:XiaomiViewer>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${POSE_FILES} "$<TARGET_FILE_DIR:XiaomiViewer>"
+        VERBATIM)
+endif()
+
+function(enable_care_pose target)
+    target_sources(${target} PRIVATE src/app/ElderCareOnnx.cpp)
+    target_include_directories(${target} SYSTEM PRIVATE "${ORT_DIR}/include")
+    if(POSE_FILES)
+        add_dependencies(${target} stage_care_pose)
+    endif()
+endfunction()
 set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg/${XV_ARCHITECTURE}")
 set(UI_FONT_VECTOR_FILE "${THIRD_PARTY}/proggyvector/ProggyVector-Regular.ttf")
 
@@ -219,6 +241,7 @@ set_source_files_properties(src/app/app.rc PROPERTIES
 set_source_files_properties(src/updater/updater.rc PROPERTIES
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/app/XiaomiViewer.ico;${VERSION_HEADER}")
 
+enable_care_pose(XiaomiViewer)
 target_include_directories(XiaomiViewer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -438,6 +461,7 @@ if(BUILD_TESTING)
         src/config/Config.cpp
         src/app/Log.cpp
         src/util/Encoding.cpp)
+    enable_care_pose(elder_care_tests)
     target_include_directories(elder_care_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(elder_care_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(elder_care_tests PRIVATE nlohmann_json crypt32 shell32)

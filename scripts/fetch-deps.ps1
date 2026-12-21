@@ -60,6 +60,18 @@ $FFmpegSha256 = if ($Architecture -eq 'x64') {
 }
 $FFmpegUrl = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/$FFmpegRelease/$FFmpegAsset"
 
+$OnnxRuntimeVersion = '1.32.0'
+$OnnxRuntimeAsset = "onnxruntime-win-$Architecture-$OnnxRuntimeVersion.zip"
+$OnnxRuntimeSha256 = if ($Architecture -eq 'x64') {
+    'AAA1D04FCF86BD31E84B90BC0CBDE80E632BD0720DCC5D8BA05C4FE45C09D127'
+} else {
+    '5EACF4EB3BEE0CC99E280DDEF563C90C561DE61B1E08809FE648922326E3CE50'
+}
+$OnnxRuntimeUrl = "https://github.com/microsoft/onnxruntime/releases/download/v$OnnxRuntimeVersion/$OnnxRuntimeAsset"
+
+$PoseModelUrl = 'https://huggingface.co/unileon-robotics/YOLO11-ONNX/resolve/0e2a3f195ae62a25bc038ee9665b8e4ac5b98793/yolo11n-pose.onnx'
+$PoseModelSha256 = '84159992482A6011CEA95F352180CDEF6088808C11872A823E2F2A868A31D0B9'
+
 New-Item -ItemType Directory -Force -Path $ThirdParty | Out-Null
 
 function Write-Step($Message) {
@@ -156,6 +168,58 @@ if (Test-Path (Join-Path $FFmpegDir 'include\libavcodec\avcodec.h')) {
 
     Remove-Item -Recurse -Force $staging
     Remove-Item -Force $zip
+}
+
+# --- ONNX Runtime (C API + DLL) --------------------------------------------
+$OnnxDir = Join-Path $ThirdParty "onnxruntime\$Architecture"
+if ($Force -and (Test-Path $OnnxDir)) {
+    Remove-Item -Recurse -Force $OnnxDir
+}
+if ((Test-Path (Join-Path $OnnxDir 'include\onnxruntime_c_api.h')) -and
+    (Test-Path (Join-Path $OnnxDir 'lib\onnxruntime.dll'))) {
+    Write-Step "ONNX Runtime already present, skipping"
+} else {
+    Write-Step "Downloading ONNX Runtime $OnnxRuntimeVersion ($Architecture)"
+    $zip = Join-Path $env:TEMP $OnnxRuntimeAsset
+    Invoke-WebRequest $OnnxRuntimeUrl -OutFile $zip
+    Assert-Sha256 $zip $OnnxRuntimeSha256
+
+    Write-Step "Extracting ONNX Runtime"
+    $staging = Join-Path $env:TEMP "onnxruntime-staging-$Architecture"
+    if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
+    Expand-Archive $zip -DestinationPath $staging -Force
+
+    $inner = Get-ChildItem $staging -Directory | Select-Object -First 1
+    if (-not $inner) { throw "unexpected ONNX Runtime archive layout" }
+    New-Item -ItemType Directory -Force -Path $OnnxDir | Out-Null
+    foreach ($sub in @('include', 'lib')) {
+        $src = Join-Path $inner.FullName $sub
+        if (Test-Path $src) {
+            Copy-Item $src -Destination $OnnxDir -Recurse -Force
+        }
+    }
+    foreach ($doc in @('LICENSE', 'ThirdPartyNotices.txt')) {
+        $src = Join-Path $inner.FullName $doc
+        if (Test-Path $src) { Copy-Item $src -Destination $OnnxDir -Force }
+    }
+
+    Remove-Item -Recurse -Force $staging
+    Remove-Item -Force $zip
+}
+
+# --- YOLO11n-Pose ONNX model (Elder Care person + pose verifier) ------------
+$ModelsDir = Join-Path $ThirdParty 'models'
+$PoseModelFile = Join-Path $ModelsDir 'yolo11n-pose.onnx'
+if ($Force -and (Test-Path $PoseModelFile)) {
+    Remove-Item -Force $PoseModelFile
+}
+if (Test-Path $PoseModelFile) {
+    Write-Step "YOLO11n-Pose ONNX model already present, skipping"
+} else {
+    Write-Step "Downloading YOLO11n-Pose ONNX model (11 MB)"
+    New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
+    Invoke-WebRequest $PoseModelUrl -OutFile $PoseModelFile
+    Assert-Sha256 $PoseModelFile $PoseModelSha256
 }
 
 Write-Step "Dependencies ready under $ThirdParty"

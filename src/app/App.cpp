@@ -2115,6 +2115,7 @@ void App::restartStream(CameraStream& stream,
         stream.worker->stop();
     }
     stream.texture.reset();
+    stream.care.baseline.clear();
     if (stream.config.enabled) {
         stream.worker->start(gpu_, stream.config, config_.account, std::move(rawCapturePath));
     }

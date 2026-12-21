@@ -15,6 +15,7 @@
 
 #include "app/Frameless.h"
 #include "app/ElderCareAlarm.h"
+#include "app/ElderCareOnnx.h"
 #include "app/CameraDiagnostics.h"
 #include "app/I18n.h"
 #include "app/ProgramUpdate.h"
@@ -66,7 +67,16 @@ private:
 
 struct CareState {
     ElderCare detector;
-    std::vector<uint8_t> pixels;
+    std::vector<uint8_t> pixels, bgra;
+    std::filesystem::path baseline;
+    bool baselineSaved = false;
+    bool baselineError = false;
+    std::shared_ptr<ElderCareOnnx> model;
+    AsyncTask<std::optional<CareDetections>> inference;
+    CareDetections detections;
+    CareEvidence evidence;
+    int64_t poseFrame = 0, nextPose = 0, resultFrame = 0;
+    bool onnxFailed = false;
     std::vector<std::pair<std::string, CareAlert>> history;
     int64_t nextSample = 0;
     int64_t lastSample = 0;

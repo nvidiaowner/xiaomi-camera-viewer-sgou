@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 
 namespace xv {
-namespace {
 
-bool inside(const CareZone& zone, float x, float y) {
+bool inCareZone(const CareZone& zone, float x, float y) {
     bool in = false;
     auto a = zone.back();
     for (const auto& b : zone) {
@@ -19,31 +19,29 @@ bool inside(const CareZone& zone, float x, float y) {
     return in;
 }
 
-// Compare signed Sobel components so disappearing and reversing edges count too.
-float structure(const float* a, const float* b, int w) {
-    auto d = [&](int i) { return a[i] - b[i]; };
-    const float diagonal = d(w+1) - d(-w-1);
-    const float opposite = d(w-1) - d(1-w);
-    return std::abs(diagonal - opposite + 2 * (d(1) - d(-1))) +
-           std::abs(diagonal + opposite + 2 * (d(w) - d(-w)));
-}
-
-bool held(bool occupied, int64_t& since, int seconds, int64_t now) {
-    if (!occupied) {
-        since = -1;
-        return false;
-    }
-    if (since < 0) since = now;
-    return now - since >= seconds * 1000;
-}
-
-} // namespace
-
 bool ElderCare::scheduledNow(const ElderCareConfig& c, int minute) {
     if (!c.scheduled || c.startMinute == c.endMinute) return true;
     return c.startMinute < c.endMinute
         ? minute >= c.startMinute && minute < c.endMinute
         : minute >= c.startMinute || minute < c.endMinute;
+}
+
+bool ElderCare::Zone::held(bool present, int seconds, int64_t now) {
+    if (!present) {
+        if (since >= 0 && ++drops > 2) since = -1;
+        return false;
+    }
+    drops = 0;
+    if (since < 0) since = now;
+    return now - since >= seconds * 1000;
+}
+
+void ElderCare::resetTimers() {
+    for (auto& zone : zones_) {
+        zone.since = -1;
+        zone.drops = 0;
+    }
+    calmSince_ = -1;
 }
 
 void ElderCare::acknowledge() {
@@ -54,105 +52,284 @@ void ElderCare::acknowledge() {
 void ElderCare::snooze(int64_t nowMs, int minutes) {
     snoozedUntil_ = nowMs + minutes * 60000;
     active_ = acknowledged_ = CareAlert::None;
-    sitSince_ = floorSince_ = -1;
+    resetTimers();
+}
+
+CarePoint ElderCare::offset() const {
+    if (!width_) return {};
+    return {static_cast<float>(dx_) / width_, static_cast<float>(dy_) / height_};
+}
+
+void ElderCare::resetBackground() {
+    for (auto& zone : zones_) {
+        zone.background = reference_;
+        zone.occupied = false;
+    }
+    resetTimers();
+    cuts_ = 0;
+    occupancy_ = {};
 }
 
 void ElderCare::capture() {
-    background_.clear();
-    occupancy_ = {};
-    sitSince_ = floorSince_ = -1;
+    if (!accepted_ || active_ != CareAlert::None) return;
+    reference_ = current_;
+    referenceMean_ = mean_;
+    dx_ = dy_ = 0;
+    alignPending_ = false;
+    settlingUntil_ = 0;
     acknowledged_ = CareAlert::None;
+    resetBackground();
 }
 
-CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> pixels,
-                            int w, int h, int64_t now, int minute) {
-    if (!c.enabled || w < 3 || h < 3 || pixels.size() != static_cast<size_t>(w) * h)
-        return CareAlert::None;
+namespace {
+struct BaselineHeader {
+    uint32_t version;
+    int width, height;
+    float mean;
+};
+}
 
-    if (now - last_ > 1000) sitSince_ = floorSince_ = -1;
-    last_ = now;
-    double sum = 0, squares = 0;
-    for (int p : pixels) {
-        sum += p;
-        squares += p * p;
-    }
-    const double count = static_cast<double>(pixels.size());
-    const double mean = sum / count;
-    const float gain = static_cast<float>(40 / std::sqrt(std::max(400., squares / count - mean * mean)));
-    current_.resize(pixels.size());
-    int widespread = 0;
-    const bool resized = width_ != w || height_ != h || background_.empty();
-    for (size_t i = 0; i < pixels.size(); ++i) {
-        current_[i] = static_cast<float>(pixels[i] - mean) * gain;
-        if (!resized && std::abs(current_[i] - background_[i]) > 20) ++widespread;
-    }
+bool ElderCare::saveBaseline(const std::filesystem::path& path) const {
+    if (reference_.empty()) return false;
+    std::ofstream out(path, std::ios::binary);
+    const BaselineHeader header{2, width_, height_, referenceMean_};
+    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    out.write(reinterpret_cast<const char*>(reference_.data()), reference_.size() * sizeof(Pixel));
+    out.close();
+    return out.good();
+}
 
-    // IR can change reflectance across the scene even at the same mean brightness.
-    const bool cut = std::abs(mean - previousMean_) > 28 || widespread > count * .55;
-    previousMean_ = static_cast<float>(mean);
-    if (resized || cut) {
-        capture();
-        width_ = w;
-        height_ = h;
-        settlingUntil_ = now + 2000;
-        background_ = current_;
-        return CareAlert::None;
-    }
-    if (now < settlingUntil_) {
-        for (size_t i = 0; i < pixels.size(); ++i)
-            background_[i] += .45f * (current_[i] - background_[i]);
-        return CareAlert::None;
-    }
+bool ElderCare::loadBaseline(const std::filesystem::path& path) {
+    if (active_ != CareAlert::None) return false;
+    std::ifstream in(path, std::ios::binary);
+    BaselineHeader header{};
+    if (!in.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.version != 2 ||
+        header.width < 3 || header.width > 4096 || header.height < 3 || header.height > 4096 ||
+        !(header.mean >= 0 && header.mean <= 255)) return false;
+    std::vector<Pixel> data(header.width * header.height);
+    if (!in.read(reinterpret_cast<char*>(data.data()), data.size() * sizeof(Pixel))) return false;
+    for (auto p : data)
+        if (!std::isfinite(p.y) || !std::isfinite(p.cb) || !std::isfinite(p.cr)) return false;
+    width_ = header.width;
+    height_ = header.height;
+    referenceMean_ = header.mean;
+    reference_ = std::move(data);
+    dx_ = dy_ = 0;
+    alignPending_ = true;
+    accepted_ = false;
+    settlingUntil_ = 0;
+    resetBackground();
+    return true;
+}
 
-    changed_.assign(pixels.size(), 0);
-    for (int y = 1; y < h-1; ++y) {
-        for (int x = 1; x < w-1; ++x) {
-            const int i = y*w+x;
-            const float delta = std::abs(current_[i] - background_[i]);
-            changed_[i] = delta > 23 || structure(&current_[i], &background_[i], w) > 72;
-        }
-    }
-
-    const CareZone* zones[] = {&c.bedZone, &c.sitUpZone, &c.toiletFloorZone};
-    int area[3]{}, hits[3]{};
-    for (int y = 1; y < h-1; ++y) {
-        for (int x = 1; x < w-1; ++x) {
-            const int i = y*w+x;
-            int votes = 0;
-            for (int row : {i-w, i, i+w})
-                votes += changed_[row-1] + changed_[row] + changed_[row+1];
-            for (int z = 0; z < 3; ++z) {
-                if (inside(*zones[z], (x+.5f)/w, (y+.5f)/h)) {
-                    ++area[z];
-                    if (votes >= 5) ++hits[z];
+// Correlate signed gradients on the static upper wall. Use a fixed support
+// for all candidates so moving an edge out of view cannot improve its score.
+void ElderCare::align() {
+    const int w = width_, h = height_;
+    const int rx = std::min(w / 10, static_cast<int>(std::round(w * .075)));
+    const int ry = std::min(h / 10, static_cast<int>(std::round(h * .089)));
+    float best = .45f;
+    int distance = 0;
+    for (int dy = -ry; dy <= ry; ++dy) {
+        for (int dx = -rx; dx <= rx; ++dx) {
+            float dot = 0, a = 0, b = 0;
+            for (int y = std::max(ry + 1, h / 10); y < h * 38 / 100; y += 2) {
+                for (int x = w * 15 / 100; x < std::min(w - rx - 1, w * 92 / 100); x += 2) {
+                    const int i = y*w + x, j = i + dy*w + dx;
+                    for (int d : {1, w}) {
+                        const float u = reference_[i+d].y - reference_[i-d].y;
+                        const float v = current_[j+d].y - current_[j-d].y;
+                        dot += u*v;
+                        a += u*u;
+                        b += v*v;
+                    }
                 }
+            }
+            if (a == 0 || b == 0) continue;
+            const float score = dot / std::sqrt(a*b);
+            const int dist = dx*dx + dy*dy;
+            if (score > best + .0001f || (std::abs(score - best) < .0001f && dist < distance)) {
+                best = score;
+                distance = dist;
+                dx_ = dx;
+                dy_ = dy;
             }
         }
     }
-    bool occupied[3]{};
-    for (int z = 0; z < 3; ++z) {
-        occupancy_[z] = 100.f * hits[z] / std::max(1, area[z]);
-        occupied[z] = occupancy_[z] >= c.threshold[z];
-    }
-    // Bedding motion alone freezes learning but is not a posture alarm.
-    if (!occupied[0] && !occupied[1] && !occupied[2] && active_ == CareAlert::None) {
-        for (size_t i = 0; i < pixels.size(); ++i)
-            background_[i] += .01f * (current_[i] - background_[i]);
-    }
+}
 
-    if (!occupied[1] && !occupied[2]) acknowledged_ = CareAlert::None;
-    if (!occupied[2] && acknowledged_ == CareAlert::ToiletOrOffBed && occupied[1])
-        acknowledged_ = CareAlert::SitUp;
-    if (now < snoozedUntil_ || !scheduledNow(c, minute)) {
-        sitSince_ = floorSince_ = -1;
+void ElderCare::measure(const ElderCareConfig& c, bool freeze) {
+    const int w = width_, h = height_, shift = dy_*w + dx_;
+    const CareZone* polygons[] = {&c.bedZone, &c.sitUpZone, &c.toiletFloorZone};
+    std::vector<uint8_t> changed(current_.size());
+    std::vector<int> members;
+    for (int z = 0; z < 3; ++z) {
+        auto& zone = zones_[z];
+        auto& base = zone.background;
+        members.clear();
+        std::fill(changed.begin(), changed.end(), 0);
+        for (int y = std::max(1, 1-dy_); y < std::min(h-1, h-1-dy_); ++y) {
+            for (int x = std::max(1, 1-dx_); x < std::min(w-1, w-1-dx_); ++x) {
+                const float u = (x+.5f)/w, v = (y+.5f)/h;
+                if (inChair(u,v)) continue;
+                const int i = y*w+x;
+                const auto& p = current_[i+shift];
+                auto delta = [&](int d) { return current_[i+shift+d].y - base[i+d].y; };
+                const float a = delta(w+1) - delta(-w-1);
+                const float b = delta(w-1) - delta(1-w);
+                const float sobel = std::abs(a-b + 2*(delta(1)-delta(-1))) +
+                                    std::abs(a+b + 2*(delta(w)-delta(-w)));
+                const float cb = p.cb - base[i].cb, cr = p.cr - base[i].cr;
+                changed[i] = std::abs(delta(0)) > 23 || cb*cb + cr*cr > 18*18 || sobel > 82;
+                if (!inCareZone(*polygons[z], u, v)) continue;
+                // A dangling leg in the overlap alone is not a trip to the commode.
+                if (z == 2 && inCareZone(c.sitUpZone, u, v)) continue;
+                members.push_back(i);
+            }
+        }
+        int hits = 0;
+        for (int i : members) {
+            int votes = 0;
+            for (int row : {i-w, i, i+w})
+                votes += changed[row-1] + changed[row] + changed[row+1];
+            if (votes >= 5) ++hits;
+        }
+        occupancy_[z] = members.empty() ? 0.f : 100.f * hits / static_cast<float>(members.size());
+        zone.occupied = occupancy_[z] >= c.threshold[z] * (zone.occupied ? .7f : 1.f);
+        if (freeze || zone.occupied || active_ != CareAlert::None) continue;
+        // Separate layers keep motion on the bed from freezing either adjacent zone.
+        for (int i : members) {
+            const auto& p = current_[i+shift];
+            base[i].y += .01f * (p.y - base[i].y);
+            base[i].cb += .01f * (p.cb - base[i].cb);
+            base[i].cr += .01f * (p.cr - base[i].cr);
+        }
+    }
+}
+
+CareAlert ElderCare::decide(const ElderCareConfig& c, CareEvidence evidence, int64_t now, int minute) {
+    bool sit = zones_[1].occupied, floor = zones_[2].occupied;
+    const bool suppressed = evidence.personCount == 0 ||
+                            (c.suppressCaregiver && evidence.personCount >= 2);
+    if (evidence.pose != CarePose::Unknown) {
+        sit = evidence.pose == CarePose::SitUp;
+        floor = evidence.pose == CarePose::ToiletOrOffBed;
+    }
+    if (!sit && !floor) {
+        if (calmSince_ < 0) calmSince_ = now;
+        if (now - calmSince_ >= c.returnClearSeconds * 1000) {
+            returned_ = c.autoClearOnReturn &&
+                        (active_ != CareAlert::None || acknowledged_ != CareAlert::None);
+            if (c.autoClearOnReturn) active_ = CareAlert::None;
+            acknowledged_ = CareAlert::None;
+        }
+    } else {
+        calmSince_ = -1;
+    }
+    if (suppressed || now < snoozedUntil_ || !scheduledNow(c, minute)) {
+        zones_[1].since = zones_[2].since = -1;
         return CareAlert::None;
     }
-    const bool sit = held(occupied[1], sitSince_, c.sitSeconds, now);
-    const bool floor = held(occupied[2], floorSince_, c.floorSeconds, now);
-    const auto event = floor ? CareAlert::ToiletOrOffBed : sit ? CareAlert::SitUp : CareAlert::None;
+    const bool sitting = zones_[1].held(sit, c.sitSeconds, now);
+    const bool offBed = zones_[2].held(floor, c.floorSeconds, now);
+    const auto event = offBed ? CareAlert::ToiletOrOffBed : sitting ? CareAlert::SitUp : CareAlert::None;
     if (event <= std::max(active_, acknowledged_)) return CareAlert::None;
     active_ = event;
     return event;
+}
+
+CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> luma,
+                            std::span<const uint8_t> bgra, int w, int h, int64_t now, int minute,
+                            CareEvidence evidence) {
+    accepted_ = returned_ = false;
+    if (!c.enabled || w < 3 || h < 3 || luma.size() != static_cast<size_t>(w)*h ||
+        (!bgra.empty() && bgra.size() != luma.size()*4)) return CareAlert::None;
+
+    double sum = 0, squares = 0, blue = 0, red = 0;
+    int count = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (inChair((x+.5f)/w, (y+.5f)/h)) continue;
+            const int i = y*w+x, p = luma[i];
+            sum += p;
+            squares += p*p;
+            if (!bgra.empty()) {
+                blue += bgra[4*i] - p;
+                red += bgra[4*i+2] - p;
+            }
+            ++count;
+        }
+    }
+    const double mean = sum / count;
+    const double variance = squares / count - mean*mean;
+    if (variance < 144) return CareAlert::None;
+    if (!c.useOnnx) evidence = {};
+
+    accepted_ = true;
+    const bool gap = last_ >= 0 && now - last_ > 1000;
+    if (gap) {
+        resetTimers();
+        cuts_ = 0;
+        alignPending_ = true;
+    }
+    last_ = now;
+    mean_ = static_cast<float>(mean);
+    const float gain = static_cast<float>(40 / std::sqrt(variance));
+    current_.resize(luma.size());
+    for (size_t i = 0; i < luma.size(); ++i) {
+        auto& p = current_[i];
+        p.y = (luma[i] - mean_) * gain;
+        p.cb = bgra.empty() ? 0 : .564f * (bgra[4*i] - luma[i] - static_cast<float>(blue/count));
+        p.cr = bgra.empty() ? 0 : .713f * (bgra[4*i+2] - luma[i] - static_cast<float>(red/count));
+    }
+    if (reference_.empty()) {
+        width_ = w;
+        height_ = h;
+        capture();
+        settlingUntil_ = now + 2000;
+    } else if (width_ != w || height_ != h) {
+        // Stream quality changes must not turn a person on the floor into the baseline.
+        std::vector<Pixel> scaled(luma.size());
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                scaled[y*w+x] = reference_[(y*height_/h)*width_ + x*width_/w];
+        reference_ = std::move(scaled);
+        width_ = w;
+        height_ = h;
+        dx_ = dy_ = 0;
+        resetBackground();
+        alignPending_ = true;
+    }
+    if (!c.autoAlign) dx_ = dy_ = 0;
+    if (alignPending_ && c.autoAlign) align();
+    alignPending_ = false;
+
+    int widespread = 0;
+    for (int y = std::max(0,-dy_); y < std::min(h,h-dy_); ++y)
+        for (int x = std::max(0,-dx_); x < std::min(w,w-dx_); ++x)
+            if (std::abs(current_[(y+dy_)*w+x+dx_].y - reference_[y*w+x].y) > 23) ++widespread;
+    const bool global = widespread > luma.size() * .55;
+    if (global || std::abs(mean_ - referenceMean_) > 28) {
+        cuts_ = std::min(3, cuts_ + 1);
+        if (cuts_ < 3) return CareAlert::None;
+        if (active_ == CareAlert::None) {
+            referenceMean_ = mean_;
+            cuts_ = 0;
+            if (global) {
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                        reference_[y*w+x] = current_[std::clamp(y+dy_,0,h-1)*w +
+                                                    std::clamp(x+dx_,0,w-1)];
+                resetBackground();
+                settlingUntil_ = now + 2000;
+            }
+        }
+    } else {
+        cuts_ = 0;
+    }
+    if (now < settlingUntil_ && evidence.personCount < 1) return CareAlert::None;
+    measure(c, evidence.pose == CarePose::SitUp || evidence.pose == CarePose::ToiletOrOffBed);
+    return decide(c, evidence, now, minute);
 }
 
 } // namespace xv

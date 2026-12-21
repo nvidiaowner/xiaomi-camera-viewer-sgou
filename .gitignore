@@ -10,6 +10,8 @@
 /third_party/nlohmann/
 /third_party/go2rtc/
 /third_party/proggyvector/
+/third_party/onnxruntime/
+/third_party/models/
 
 # Local verification tooling
 /tools/

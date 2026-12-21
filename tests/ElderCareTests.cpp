@@ -1,4 +1,5 @@
 #include "app/ElderCare.h"
+#include "app/ElderCareOnnx.h"
 #include "config/Config.h"
 
 #include <windows.h>
@@ -27,6 +28,9 @@ void configRoundTrip() {
     auto& c = app.cameras.front().elderCare;
     c.enabled = c.scheduled = true;
     c.startMinute = 1305;
+    c.useOnnx = c.suppressCaregiver = c.showPose = true;
+    c.autoAlign = c.autoClearOnReturn = false;
+    c.returnClearSeconds = 8;
     c.sitUpZone[0] = {.28f, .15f};
     c.threshold[2] = 7;
     c.wav = "my sound.wav";
@@ -36,46 +40,52 @@ void configRoundTrip() {
     const auto& saved = restored.cameras.at(0).elderCare;
     check(saved.enabled && saved.scheduled && saved.startMinute == 1305 &&
           saved.sitUpZone == c.sitUpZone && saved.threshold == c.threshold &&
-          saved.wav == c.wav, "per-camera config");
+          saved.wav == c.wav && saved.useOnnx && saved.suppressCaregiver && saved.showPose &&
+          !saved.autoAlign && !saved.autoClearOnReturn && saved.returnClearSeconds == 8, "per-camera config");
 }
 
 struct Scene {
     ElderCareConfig config;
     ElderCare detector;
-    std::vector<uint8_t> frame = std::vector<uint8_t>(160 * 90, 110);
+    std::vector<uint8_t> frame = std::vector<uint8_t>(160*90);
+    std::vector<uint8_t> color;
+    CareEvidence evidence;
     int64_t now = 0;
 
     Scene() {
         config.enabled = true;
+        for (int y = 0; y < 90; ++y)
+            for (int x = 0; x < 160; ++x)
+                frame[y*160+x] = static_cast<uint8_t>(y < 36 ? 48 + (x*x + y*13 + x*y) % 140 : 110);
         tick(11);
     }
     void box(int x, int y, int w, int h, uint8_t value) {
         for (int row = y; row < y+h; ++row)
-            std::fill_n(frame.begin() + row*160 + x, w, value);
+            std::fill_n(frame.begin()+row*160+x, w, value);
     }
+    void sit(uint8_t value = 40, int width = 22) { box(73,56,width,16,value); }
+    void floor() { box(45,65,19,16,200); }
     CareAlert tick(int frames) {
         CareAlert raised{};
         while (frames-- > 0) {
-            auto event = detector.sample(config, frame, 160, 90, now, 60);
+            const auto event = detector.sample(config,frame,color,160,90,now,60,evidence);
             if (event != CareAlert::None) raised = event;
             now += 200;
         }
         return raised;
     }
 };
-}
 
-int main() {
+void detection() {
     using enum CareAlert;
-    configRoundTrip();
     Scene s;
-    s.box(95, 55, 15, 10, 40);
+    s.box(104,49,16,12,40);
     check(s.tick(20) == None && s.detector.occupancy()[0] > 10, "bed alone");
-    s.box(65, 23, 20, 15, 40);
-    check(s.tick(10) == None && s.tick(1) == SitUp, "sustained sit");
+    s.sit();
+    check(s.tick(10) == None && s.tick(1) == SitUp, "front edge hold");
     s.detector.acknowledge();
     check(s.tick(400) == None && s.detector.occupancy()[1] > 12, "ack and freeze");
-    s.box(45, 65, 20, 16, 200);
+    s.floor();
     check(s.tick(6) == ToiletOrOffBed, "escalation");
     s.detector.snooze(s.now, 10);
     s.now += 599000;
@@ -86,46 +96,214 @@ int main() {
 
     Scene both;
     both.config.sitSeconds = 1;
-    both.box(65, 23, 20, 15, 40);
-    both.box(45, 65, 20, 16, 200);
+    both.sit();
+    both.floor();
     check(both.tick(6) == ToiletOrOffBed, "simultaneous priority");
+    both.box(40,45,80,45,110);
+    both.tick(15);
+    check(both.detector.active() == ToiletOrOffBed, "return hold");
+    both.tick(1);
+    check(both.detector.returned() && both.detector.active() == None, "auto clear");
+    both.tick(1);
+    check(!both.detector.returned(), "single return event");
+    both.floor();
+    check(both.tick(6) == ToiletOrOffBed, "re-arm after return");
+    both.detector.acknowledge();
+    both.box(40,45,80,45,110);
+    both.tick(16);
+    check(both.detector.returned(), "clear acknowledgement on return");
+    both.config.autoClearOnReturn = false;
+    both.floor();
+    check(both.tick(6) == ToiletOrOffBed, "re-arm acknowledged event");
+    both.box(40,45,80,45,110);
+    both.tick(22);
+    check(both.detector.active() == ToiletOrOffBed, "auto clear disabled");
+
+    Scene chair;
+    chair.box(109,61,51,29,255);
+    check(chair.tick(20) == None && chair.detector.occupancy()[0] < 1, "chair excluded");
+    Scene color;
+    color.color.resize(160*90*4);
+    for (size_t i = 0; i < color.frame.size(); ++i)
+        std::fill_n(color.color.begin()+4*i, 4, color.frame[i]);
+    for (int y = 56; y < 72; ++y)
+        for (int x = 73; x < 95; ++x) {
+            color.color[(y*160+x)*4+2] += 60;
+            color.color[(y*160+x)*4+1] -= 31;
+        }
+    check(color.tick(11) == SitUp, "constant Y chroma");
+    Scene edges;
+    for (int x = 73; x < 95; x += 4) edges.box(x,56,2,16,125);
+    check(edges.tick(12) == SitUp, "Sobel below luma threshold");
+
+    Scene ema;
+    ema.box(104,49,16,12,40);
+    ema.sit(119);
+    check(ema.tick(350) == None && ema.detector.occupancy()[0] > 10, "tossing on bed");
+    ema.sit(127);
+    check(ema.tick(12) == None, "independent edge EMA");
+    Scene control;
+    control.sit(127);
+    check(control.tick(12) == SitUp, "unadapted comparison");
+
+    Scene hold;
+    hold.config.threshold[1] = 20;
+    hold.sit();
+    hold.tick(5);
+    hold.sit(110);
+    hold.sit(40,8);
+    hold.tick(6);
+    check(hold.detector.occupancy()[1] < 20 && hold.detector.occupancy()[1] >= 14 &&
+          hold.detector.active() == SitUp, "Schmitt band");
+    Scene drops;
+    drops.sit();
+    drops.tick(8);
+    drops.sit(110);
+    drops.tick(2);
+    drops.sit();
+    check(drops.tick(1) == SitUp, "two frame drop tolerance");
+    Scene reset;
+    reset.sit();
+    reset.tick(8);
+    reset.sit(110);
+    reset.tick(3);
+    reset.sit();
+    check(reset.tick(10) == None && reset.tick(1) == SitUp, "third drop resets hold");
+
     Scene light;
-    light.box(0, 0, 160, 90, 45);
-    check(light.tick(1) == None && light.detector.adapting(light.now), "IR transition");
-    check(light.tick(18) == None, "settling");
-    light.box(70, 25, 1, 1, 240);
+    const auto normal = light.frame;
+    light.box(0,0,160,90,110);
+    check(light.tick(10) == None && !light.detector.accepted(), "flat gray rejected");
+    light.frame = normal;
+    for (auto& p : light.frame) p -= 40;
+    check(light.tick(2) == None && light.detector.adapting(light.now), "cut not yet confirmed");
+    check(light.tick(1) == None && !light.detector.adapting(light.now), "confirmed exposure change");
+    light.box(80,65,1,1,255);
     check(light.tick(18) == None, "speckle");
-    light.box(65, 23, 20, 15, 130);
+    light.sit(150);
     check(light.tick(11) == SitUp, "night detection");
+    light.frame = normal;
+    light.sit();
+    light.tick(25);
+    check(light.detector.active() == SitUp, "active baseline protected");
 
     Scene ir;
-    ir.box(0, 0, 80, 90, 60);
-    ir.box(80, 0, 80, 90, 160);
+    ir.box(0,0,80,90,60);
+    ir.box(80,0,80,90,160);
     ir.detector.capture();
     ir.tick(11);
-    ir.box(0, 0, 80, 90, 75);
-    ir.box(80, 0, 80, 90, 175);
-    check(ir.tick(1) == None && !ir.detector.adapting(ir.now), "moderate exposure change");
-    ir.box(0, 0, 80, 90, 175);
-    ir.box(80, 0, 80, 90, 75);
-    check(ir.tick(1) == None && ir.detector.adapting(ir.now), "same-mean IR cut");
+    ir.box(0,0,80,90,160);
+    ir.box(80,0,80,90,60);
+    check(ir.tick(2) == None && ir.detector.adapting(ir.now), "same mean switch");
     check(ir.tick(25) == None, "IR scene reacquired");
-
-    Scene edges;
-    for (int x = 63; x < 90; x += 4) edges.box(x, 23, 2, 15, 120);
-    check(edges.tick(12) == SitUp, "low contrast structural change");
-    auto& c = edges.config;
+    auto& c = ir.config;
     c.scheduled = true;
-    check(ElderCare::scheduledNow(c, 1320) && ElderCare::scheduledNow(c, 0) &&
-          !ElderCare::scheduledNow(c, 420), "overnight schedule");
+    check(ElderCare::scheduledNow(c,1320) && ElderCare::scheduledNow(c,0) &&
+          !ElderCare::scheduledNow(c,420), "overnight schedule");
     Scene interrupted;
     interrupted.config.scheduled = true;
     interrupted.config.startMinute = 120;
-    interrupted.box(65, 23, 20, 15, 40);
+    interrupted.sit();
     check(interrupted.tick(15) == None, "outside schedule");
     interrupted.config.startMinute = 60;
     check(interrupted.tick(9) == None, "start hold inside schedule");
     interrupted.now += 5000;
     check(interrupted.tick(10) == None && interrupted.tick(1) == SitUp, "gap resets hold");
+}
+
+void alignment() {
+    Scene scene;
+    auto path = std::filesystem::temp_directory_path() /
+                ("elder-baseline-" + std::to_string(GetCurrentProcessId()) + ".bin");
+    scene.detector.capture();
+    check(scene.detector.saveBaseline(path), "save baseline");
+    Scene fallen;
+    fallen.detector = {};
+    check(fallen.detector.loadBaseline(path), "startup baseline");
+    fallen.floor();
+    check(fallen.tick(6) == CareAlert::ToiletOrOffBed, "already off bed on first frame");
+    auto original = scene.frame;
+    scene.detector = {};
+    check(scene.detector.loadBaseline(path), "reload baseline");
+    std::filesystem::remove(path);
+    for (int y = 5; y < 90; ++y)
+        for (int x = 0; x < 151; ++x)
+            scene.frame[y*160+x] = original[(y-5)*160+x+9];
+    scene.tick(1);
+    check(scene.detector.offset() == CarePoint{-.05625f,5.f/90}, "PTZ offset");
+    check(scene.tick(14) == CareAlert::None, "reboot without motion");
+    scene.frame = original;
+    scene.detector.requestAlignment();
+    scene.floor();
+    check(scene.tick(6) == CareAlert::ToiletOrOffBed && scene.detector.offset() == CarePoint{},
+          "manual realignment and existing floor occupancy");
+}
+
+void poses() {
+    ElderCareConfig config;
+    std::vector<float> output(56*2);
+    for (int i : {0,1}) {
+        output[i] = 352;
+        output[i+2] = 356;
+        output[i+4] = 210;
+        output[i+6] = 98;
+        output[i+8] = .95f;
+    }
+    auto persons = ElderCareOnnx::decode(output,56,2,160,90,640,640);
+    check(persons && persons->people.size() == 1, "pose NMS");
+    check(persons->classify(config,{}).pose == CarePose::LyingInBed, "lying");
+    auto& person = persons->people.front();
+    person.joints[15] = {.54f,.83f,.9f};
+    check(persons->classify(config,{}).pose == CarePose::SitUp, "dangling legs");
+    person.joints[15] = {};
+    person.joints[5] = {.56f,.49f,.9f};
+    person.joints[11] = {.56f,.65f,.9f};
+    check(persons->classify(config,{}).pose == CarePose::SitUp, "upright torso");
+    person.joints[5] = {.34f,.59f,.9f};
+    person.joints[11] = {.35f,.73f,.9f};
+    check(persons->classify(config,{}).pose == CarePose::ToiletOrOffBed, "commode");
+    persons->people.push_back({.71f,.70f,.95f,.98f,.9f});
+    check(persons->classify(config,{}).personCount == 1, "ignore chair");
+    std::vector<float> row{220,406,100,110,.9f};
+    row.resize(56);
+    auto pose = ElderCareOnnx::decode(row,1,56,160,90,640,640);
+    check(pose && pose->classify(config,{}).pose == CarePose::ToiletOrOffBed, "row pose");
+    row.resize(84);
+    auto detection = ElderCareOnnx::decode(row,84,1,160,90,640,640);
+    check(detection && detection->classify(config,{}).personCount == 1, "detection output");
+
+    Scene hybrid;
+    hybrid.config.useOnnx = true;
+    hybrid.evidence = {0};
+    hybrid.floor();
+    check(hybrid.tick(20) == CareAlert::None, "shadow suppression");
+    hybrid.config.suppressCaregiver = true;
+    hybrid.evidence = {2,CarePose::ToiletOrOffBed};
+    check(hybrid.tick(12) == CareAlert::None, "caregiver suppression");
+    hybrid.config.suppressCaregiver = false;
+    hybrid.frame = Scene{}.frame;
+    check(hybrid.tick(6) == CareAlert::ToiletOrOffBed, "pose-only startup");
+    hybrid.evidence = {1,CarePose::LyingInBed};
+    hybrid.tick(16);
+    check(hybrid.detector.returned(), "verified return");
+
+    std::wstring file(32768,L'\0');
+    file.resize(GetModuleFileNameW(nullptr,file.data(),static_cast<DWORD>(file.size())));
+    auto dir = std::filesystem::path(file).parent_path();
+    const bool installed = std::filesystem::exists(dir/L"onnxruntime.dll") &&
+                           std::filesystem::exists(dir/L"yolo11n-pose.onnx");
+    ElderCareOnnx model;
+    std::vector<uint8_t> black(640*360*4);
+    auto result = model.detect(black,640,360);
+    check(installed == result.has_value(), "ONNX session and inference");
+    std::cout << (installed ? "ONNX inference passed\n" : "V2 fallback passed\n");
+}
+}
+
+int main() {
+    configRoundTrip();
+    detection();
+    alignment();
+    poses();
     std::cout << "Elder care tests passed\n";
 }

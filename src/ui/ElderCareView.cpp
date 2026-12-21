@@ -22,6 +22,49 @@ int minuteOfDay() {
     return time.wHour * 60 + time.wMinute;
 }
 
+std::filesystem::path baselinePath(const CameraConfig& camera) {
+    auto safe = [](const std::string& id) {
+        std::string name;
+        for (unsigned char ch : id) {
+            if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z')) name += static_cast<char>(ch);
+            else name += std::format("_{:02x}", ch);
+        }
+        return name;
+    };
+    return AppConfig::directory() / ("elder-care-baseline-" + safe(camera.did) + "-" +
+                                     safe(camera.channel) + ".bin");
+}
+
+void pollPose(CareState& state, const ElderCareConfig& c, int64_t now) {
+    if (auto ready = state.inference.poll(); ready && c.useOnnx && state.model) {
+        state.onnxFailed = !ready->has_value();
+        if (*ready) {
+            state.detections = std::move(**ready);
+            state.evidence = state.detections.classify(c, state.detector.offset());
+            state.resultFrame = state.poseFrame;
+        }
+    }
+    if (!c.useOnnx || state.onnxFailed || now - state.resultFrame > 1200) {
+        state.evidence = {};
+        state.detections.people.clear();
+    }
+}
+
+void startPose(App& app, CameraStream& stream, int64_t now) {
+    auto& state = stream.care;
+    if (!stream.config.elderCare.useOnnx || state.onnxFailed || state.inference.busy() ||
+        now < state.nextPose) return;
+    std::vector<uint8_t> image;
+    int w, h;
+    if (!stream.texture.readbackPose(app.gpu(), image, w, h)) return;
+    if (!state.model) state.model = std::make_shared<ElderCareOnnx>();
+    state.poseFrame = now;
+    state.nextPose = now + 500;
+    state.inference.start([model = state.model, image = std::move(image), w, h] {
+        return model->detect(image, w, h);
+    });
+}
+
 void sampleCamera(App& app, CameraStream& stream, int64_t now) {
     auto& state = stream.care;
     auto& config = stream.config.elderCare;
@@ -31,16 +74,31 @@ void sampleCamera(App& app, CameraStream& stream, int64_t now) {
     if (!presented && !state.fresh) return;
     state.fresh = false;
     int w, h;
-    if (!stream.texture.readbackLuma(app.gpu(), state.pixels, w, h)) return;
+    if (!stream.texture.readbackLuma(app.gpu(), state.pixels, w, h, &state.bgra)) return;
+    if (state.baseline.empty() || (state.lastSample && now - state.lastSample > 1000)) {
+        state.baseline = baselinePath(stream.config);
+        if (state.detector.active() == CareAlert::None) {
+            state.baselineSaved = state.detector.loadBaseline(state.baseline);
+            state.baselineError = !state.baselineSaved &&
+                                  GetFileAttributesW(state.baseline.c_str()) != INVALID_FILE_ATTRIBUTES;
+        }
+        state.detector.requestAlignment();
+        state.evidence = {};
+    }
     state.lastSample = now;
-    auto raised = state.detector.sample(config, state.pixels, w, h, now, minuteOfDay());
-    if (raised == CareAlert::None) return;
+    pollPose(state, config, now);
+    const auto raised = state.detector.sample(config, state.pixels, state.bgra, w, h, now,
+                                              minuteOfDay(), state.evidence);
+    if (!state.detector.accepted()) return;
+    startPose(app, stream, now);
+    if (raised == CareAlert::None && !state.detector.returned()) return;
 
     SYSTEMTIME time{};
     GetLocalTime(&time);
     state.history.emplace_back(std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute,
                                            time.wSecond), raised);
     if (state.history.size() > 50) state.history.erase(state.history.begin());
+    if (state.detector.returned()) return;
     state.focusAlert = true;
     if (config.foreground) {
         HWND window = app.windowHandle();
@@ -65,10 +123,19 @@ void drawPanel(App& app, CameraStream& stream, int index) {
     ImGui::SetNextWindowSize({460, 605}, ImGuiCond_FirstUseEver);
     if (ImGui::Begin(title.c_str(), &state.panel)) {
         bool changed = ImGui::Checkbox(i18n::tr("Enable elder care"), &c.enabled);
-        if (changed) state.detector = {};
+        if (changed) {
+            state.detector = {};
+            state.baseline.clear();
+            state.lastSample = 0;
+            state.baselineSaved = state.baselineError = false;
+            state.model.reset();
+            state.evidence = {};
+            state.detections.people.clear();
+            state.onnxFailed = false;
+        }
         if (c.enabled) {
             ImGui::SameLine();
-            const char* status = now - state.lastSample > 1500 ? i18n::tr("Waiting for live video")
+            const char* status = !detector.accepted() || now - state.lastSample > 1500 ? i18n::tr("Waiting for live video")
                 : detector.adapting(now) ? i18n::tr("Learning the scene...")
                 : !ElderCare::scheduledNow(c, minuteOfDay()) ? i18n::tr("Outside alert hours")
                 : i18n::tr("Monitoring");
@@ -80,9 +147,19 @@ void drawPanel(App& app, CameraStream& stream, int index) {
             ImGui::SameLine();
             if (ImGui::SmallButton(i18n::tr("Resume alerts"))) detector.snooze(now, 0);
         }
-        ImGui::TextWrapped("%s", i18n::tr("Use a fixed camera. Capture the baseline while lying still. Zone changes cannot identify a person or a caregiver."));
-        ImGui::BeginDisabled(!c.enabled || now - state.lastSample > 1500);
-        if (ImGui::Button(i18n::tr("Capture baseline"))) detector.capture();
+        ImGui::TextWrapped("%s", i18n::tr("Capture the baseline while lying still. Keep the front bed edge and dangling legs in the yellow zone, and the commode in red."));
+        const bool live = c.enabled && detector.accepted() && now - state.lastSample <= 1500;
+        ImGui::BeginDisabled(!live || detector.active() != CareAlert::None);
+        if (ImGui::Button(i18n::tr("Capture baseline"))) {
+            const auto shift = detector.offset();
+            for (auto* zone : {&c.bedZone, &c.sitUpZone, &c.toiletFloorZone})
+                for (auto& p : *zone)
+                    for (int i : {0,1}) p[i] = std::clamp(p[i]+shift[i], 0.f, 1.f);
+            detector.capture();
+            state.baselineSaved = detector.saveBaseline(state.baseline);
+            state.baselineError = !state.baselineSaved;
+            changed = true;
+        }
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button(i18n::tr("Reset default layout"))) {
@@ -92,6 +169,25 @@ void drawPanel(App& app, CameraStream& stream, int index) {
             c.toiletFloorZone = defaults.toiletFloorZone;
             changed = true;
         }
+        if (state.baselineError)
+            ImGui::TextColored(theme::kFailed, "%s", i18n::tr("Cannot read or save the baseline."));
+        else if (state.baselineSaved)
+            ImGui::TextDisabled("%s", i18n::tr("Saved baseline in use"));
+        if (ImGui::Checkbox(i18n::tr("Align after camera drift"), &c.autoAlign)) {
+            detector.requestAlignment();
+            changed = true;
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!live);
+        if (ImGui::SmallButton(i18n::tr("Auto-Align"))) {
+            c.autoAlign = true;
+            detector.requestAlignment();
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        const auto offset = detector.offset();
+        ImGui::TextUnformatted(i18n::trFmt("PTZ offset: X {:+.1f}%   Y {:+.1f}%",
+                                          offset[0]*100, offset[1]*100).c_str());
         if (ImGui::Checkbox(i18n::tr("Drag zone corners on live video"), &state.editing) &&
             state.editing) {
             app.setScreen(Screen::Grid);
@@ -114,6 +210,10 @@ void drawPanel(App& app, CameraStream& stream, int index) {
         ImGui::PushItemWidth(190);
         changed |= ImGui::SliderInt(i18n::tr("Sit-up hold (s)"), &c.sitSeconds, 1, 60, "%d", ImGuiSliderFlags_AlwaysClamp);
         changed |= ImGui::SliderInt(i18n::tr("Off-bed hold (s)"), &c.floorSeconds, 1, 60, "%d", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::Checkbox(i18n::tr("Clear alert on return to bed"), &c.autoClearOnReturn);
+        if (c.autoClearOnReturn)
+            changed |= ImGui::SliderInt(i18n::tr("Return hold (s)"), &c.returnClearSeconds, 1, 60,
+                                        "%d", ImGuiSliderFlags_AlwaysClamp);
         changed |= ImGui::Checkbox(i18n::tr("Limit alert hours (local time)"), &c.scheduled);
         if (c.scheduled) {
             changed |= timeSlider(i18n::tr("Start time"), c.startMinute);
@@ -121,6 +221,25 @@ void drawPanel(App& app, CameraStream& stream, int index) {
             if (c.startMinute == c.endMinute) ImGui::TextUnformatted(i18n::tr("All day"));
         }
         ImGui::PopItemWidth();
+        ImGui::SeparatorText(i18n::tr("Person verification"));
+        if (ImGui::Checkbox(i18n::tr("Verify posture with ONNX"), &c.useOnnx)) {
+            state.model.reset();
+            state.onnxFailed = false;
+            state.evidence = {};
+            state.detections.people.clear();
+            changed = true;
+        }
+        if (c.useOnnx) {
+            if (state.onnxFailed)
+                ImGui::TextWrapped("%s", i18n::tr("ONNX unavailable. Using zone detection only."));
+            else if (live && state.evidence.personCount >= 0)
+                ImGui::TextUnformatted(i18n::trFmt("People detected: {}", state.evidence.personCount).c_str());
+            else ImGui::TextDisabled("%s", i18n::tr("Waiting for pose results"));
+            changed |= ImGui::Checkbox(i18n::tr("Show boxes and skeletons"), &c.showPose);
+            changed |= ImGui::Checkbox(i18n::tr("Suppress when caregiver present (2+ people)"),
+                                       &c.suppressCaregiver);
+            ImGui::TextWrapped("%s", i18n::tr("Person counts do not identify caregivers. Missed detections can suppress alerts."));
+        }
         ImGui::SeparatorText(i18n::tr("Notifications"));
         changed |= ImGui::Checkbox(i18n::tr("Flash and bring window forward"), &c.foreground);
         changed |= ImGui::Checkbox(i18n::tr("Play alert sound"), &c.sound);
@@ -156,6 +275,7 @@ void drawPanel(App& app, CameraStream& stream, int index) {
 } // namespace
 
 const char* careLabel(CareAlert alert) {
+    if (alert == CareAlert::None) return i18n::tr("Returned to bed (auto-cleared)");
     return alert == CareAlert::SitUp ? i18n::tr("Sitting up alone")
                                      : i18n::tr("Off bed / heading to the toilet");
 }

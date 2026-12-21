@@ -1,6 +1,7 @@
 #include "render/VideoFrameTexture.h"
 
 #include "app/Log.h"
+#include <cstring>
 
 extern "C" {
 #include <libavutil/frame.h>
@@ -45,6 +46,7 @@ VideoFrameTexture::~VideoFrameTexture() {
 
 void VideoFrameTexture::reset() {
     staging_.Reset();
+    poseStaging_.Reset();
     outputView_.Reset();
     processorOutput_.Reset();
     outputTexture_.Reset();
@@ -56,17 +58,27 @@ void VideoFrameTexture::reset() {
 }
 
 bool VideoFrameTexture::readbackLuma(D3D11Context& gpu, std::vector<uint8_t>& pixels,
-                                    int& w, int& h) {
+                                    int& w, int& h, std::vector<uint8_t>* bgra) {
+    return readback(gpu, staging_, 266, w, h, &pixels, bgra);
+}
+
+bool VideoFrameTexture::readbackPose(D3D11Context& gpu, std::vector<uint8_t>& bgra, int& w, int& h) {
+    return readback(gpu, poseStaging_, 960, w, h, nullptr, &bgra);
+}
+
+bool VideoFrameTexture::readback(D3D11Context& gpu, ComPtr<ID3D11Texture2D>& staging, int limit,
+                                 int& w, int& h, std::vector<uint8_t>* luma,
+                                 std::vector<uint8_t>* bgra) {
     if (!ready()) return false;
     UINT mip = 0;
     w = static_cast<int>(width_);
     h = static_cast<int>(height_);
-    while (w > 266) { // choose the nearer of two levels around 200 pixels
+    while (w > limit) {
         w /= 2;
         h = h > 1 ? h / 2 : 1;
         ++mip;
     }
-    if (!staging_) {
+    if (!staging) {
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = w;
         desc.Height = h;
@@ -74,21 +86,24 @@ bool VideoFrameTexture::readbackLuma(D3D11Context& gpu, std::vector<uint8_t>& pi
         desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.Usage = D3D11_USAGE_STAGING;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        if (FAILED(gpu.device()->CreateTexture2D(&desc, nullptr, staging_.GetAddressOf())))
+        if (FAILED(gpu.device()->CreateTexture2D(&desc, nullptr, staging.GetAddressOf())))
             return false;
     }
-    pixels.resize(static_cast<size_t>(w) * h);
+    if (luma) luma->resize(static_cast<size_t>(w) * h);
+    if (bgra) bgra->resize(static_cast<size_t>(w) * h * 4);
     D3D11Context::ContextLock lock(gpu);
     auto* ctx = gpu.context();
-    ctx->CopySubresourceRegion(staging_.Get(), 0, 0, 0, 0, outputTexture_.Get(), mip, nullptr);
+    ctx->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, outputTexture_.Get(), mip, nullptr);
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(ctx->Map(staging_.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+    if (FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
     for (int y = 0; y < h; ++y) {
         auto* p = static_cast<const uint8_t*>(mapped.pData) + y * mapped.RowPitch;
+        if (bgra) std::memcpy(bgra->data()+y*w*4, p, w*4);
+        if (!luma) continue;
         for (int x = 0; x < w; ++x, p += 4)
-            pixels[y*w+x] = static_cast<uint8_t>((77*p[2] + 150*p[1] + 29*p[0]) >> 8);
+            (*luma)[y*w+x] = static_cast<uint8_t>((77*p[2] + 150*p[1] + 29*p[0]) >> 8);
     }
-    ctx->Unmap(staging_.Get(), 0);
+    ctx->Unmap(staging.Get(), 0);
     return true;
 }
 

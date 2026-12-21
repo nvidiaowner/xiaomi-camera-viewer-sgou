@@ -25,7 +25,9 @@ public:
     bool update(D3D11Context& gpu, const AVFrame* frame);
 
     void reset();
-    bool readbackLuma(D3D11Context& gpu, std::vector<uint8_t>& pixels, int& w, int& h);
+    bool readbackLuma(D3D11Context& gpu, std::vector<uint8_t>& pixels, int& w, int& h,
+                      std::vector<uint8_t>* bgra = nullptr);
+    bool readbackPose(D3D11Context& gpu, std::vector<uint8_t>& bgra, int& w, int& h);
 
     [[nodiscard]] ID3D11ShaderResourceView* view() const { return outputView_.Get(); }
     [[nodiscard]] uint32_t width() const { return width_; }
@@ -33,6 +35,8 @@ public:
     [[nodiscard]] bool ready() const { return outputView_ != nullptr; }
 
 private:
+    bool readback(D3D11Context& gpu, ComPtr<ID3D11Texture2D>& staging, int limit,
+                  int& w, int& h, std::vector<uint8_t>* luma, std::vector<uint8_t>* bgra);
     bool ensurePipeline(D3D11Context& gpu, uint32_t width, uint32_t height, DXGI_FORMAT inputFormat,
                         uint32_t surfaceWidth, uint32_t surfaceHeight);
 
@@ -40,6 +44,7 @@ private:
     ComPtr<ID3D11VideoProcessorEnumerator> enumerator_;
     ComPtr<ID3D11Texture2D> outputTexture_;
     ComPtr<ID3D11Texture2D> staging_;
+    ComPtr<ID3D11Texture2D> poseStaging_;
     ComPtr<ID3D11VideoProcessorOutputView> processorOutput_;
     ComPtr<ID3D11ShaderResourceView> outputView_;
 

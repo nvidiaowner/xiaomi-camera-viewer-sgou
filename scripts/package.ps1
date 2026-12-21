@@ -111,6 +111,13 @@ if ($Stage) {
     Copy-Item (Join-Path $OutputDir 'XiaomiViewer.exe') $StageDir
     Copy-Item (Join-Path $OutputDir 'XiaomiViewerUpdater.exe') $StageDir
     Copy-Item (Join-Path $OutputDir '*.dll') $StageDir -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $OutputDir -Filter '*.onnx' -File | Copy-Item -Destination $StageDir
+    $ort = Join-Path $RepoRoot "third_party\onnxruntime\$Architecture"
+    if (Test-Path (Join-Path $StageDir 'onnxruntime.dll')) {
+        foreach ($notice in @('LICENSE', 'ThirdPartyNotices.txt')) {
+            Copy-Item (Join-Path $ort $notice) (Join-Path $StageDir "onnxruntime-$notice")
+        }
+    }
     Copy-Item (Join-Path $OutputDir 'ProggyVector-Regular.ttf') $StageDir
     Copy-Item (Join-Path $OutputDir 'i18n-*.json') $StageDir -ErrorAction SilentlyContinue
     Copy-Item (Join-Path $PSScriptRoot 'collect-camera-diagnostics.ps1') $StageDir
