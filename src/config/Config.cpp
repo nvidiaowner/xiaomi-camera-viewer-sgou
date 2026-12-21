@@ -339,6 +339,8 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
     config.layout = layoutFromInt(root.value("layout", 3));
     config.showCameraControls = root.value("show_camera_controls", true);
     config.alwaysOnTop = root.value("always_on_top", false);
+    config.lanDebugEnabled = root.value("lan_debug_enabled", false);
+    config.lanDebugPort = std::clamp(root.value("lan_debug_port", 18923), 1024, 65535);
     config.uiScale = root.value("ui_scale", 1.0f);
     const std::string uiFontNameValue = root.value("ui_font", std::string{"ProggyVector"});
     config.uiFontName = uiFontNameValue;
@@ -403,6 +405,8 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     root["layout"] = static_cast<int>(layout);
     root["show_camera_controls"] = showCameraControls;
     root["always_on_top"] = alwaysOnTop;
+    root["lan_debug_enabled"] = lanDebugEnabled;
+    root["lan_debug_port"] = lanDebugPort;
     root["ui_scale"] = uiScale;
     root["ui_font"] = uiFontName;
     root["ui_font_size"] = uiFontSize;

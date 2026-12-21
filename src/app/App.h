@@ -16,6 +16,7 @@
 #include "app/Frameless.h"
 #include "app/ElderCareAlarm.h"
 #include "app/ElderCareOnnx.h"
+#include "app/LanDebugServer.h"
 #include "app/CameraDiagnostics.h"
 #include "app/I18n.h"
 #include "app/ProgramUpdate.h"
@@ -92,6 +93,9 @@ struct CareState {
 // draws from, and its settings client.
 struct CameraStream {
     CareState care;
+    std::shared_ptr<const LanFrame> lanFrame;
+    int64_t lanFrameTime = 0;
+    uint64_t lanDecoded = 0;
     CameraConfig config;
     std::unique_ptr<StreamWorker> worker;
     VideoFrameTexture texture;
@@ -195,6 +199,10 @@ public:
     ConfigurationDialogState& configurationDialog() { return configurationDialog_; }
     HWND windowHandle() const { return window_; }
     ElderCareAlarm careAlarm;
+    LanDebugServer lanDebug;
+    int lanPortDraft = 0;
+    bool lanSaveError = false;
+    int64_t nextLanUpdate = 0;
     D3D11Context& gpu() { return gpu_; }
     std::vector<std::unique_ptr<CameraStream>>& streams() { return streams_; }
     std::vector<DiscoveredDevice>& devices() { return devices_; }

@@ -181,6 +181,10 @@ void drawConfigurationDialog(App& app) {
         "%s",
         i18n::tr("Checks stable release metadata on GitHub; no package is downloaded automatically."));
 
+    if (ImGui::CollapsingHeader(i18n::tr("LAN diagnostics"))) {
+        ImGui::TextDisabled("%s", i18n::tr("LAN changes take effect immediately."));
+        drawLanDebugSettings(app);
+    }
     ImGui::SeparatorText(i18n::tr("Recording folder"));
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputText("##recordings-directory", state.recordingsDir.data(),

@@ -176,7 +176,7 @@ if ($TestsOnly) {
     Write-Step "Building native tests with at most $Jobs parallel compilations"
     & $cmake --build $BuildDir --config $Configuration `
         --target XiaomiViewerUpdater recording_timeline_tests camera_channel_tests camera_diagnostics_tests `
-            always_on_top_tests i18n_tests elder_care_tests miot_model_tests program_installer_tests `
+            always_on_top_tests i18n_tests elder_care_tests lan_debug_tests miot_model_tests program_installer_tests `
             program_update_native_tests raw_video_capture_tests --parallel $Jobs
     if ($LASTEXITCODE -ne 0) { throw "Test build failed" }
 

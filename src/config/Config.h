@@ -131,6 +131,8 @@ struct AppConfig {
     GridLayout layout = GridLayout::Auto;
     bool showCameraControls = true;
     bool alwaysOnTop = false;
+    bool lanDebugEnabled = false;
+    int lanDebugPort = 18923;
     WindowPlacement window;
     float uiScale = 1.0f;
     UiFont uiFont = UiFont::ProggyVector;

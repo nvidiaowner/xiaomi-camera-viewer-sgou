@@ -172,6 +172,7 @@ add_custom_target(bridge DEPENDS "${BRIDGE_DLL}")
 add_executable(XiaomiViewer WIN32
     src/app/ElderCare.cpp
     src/app/ElderCareAlarm.cpp
+    src/app/LanDebugServer.cpp
     src/ui/ElderCareView.cpp
     src/main.cpp
     src/app/App.cpp
@@ -253,8 +254,9 @@ target_link_libraries(XiaomiViewer PRIVATE
     nlohmann_json
     crypt32        # DPAPI, for the account token at rest
     advapi32       # Windows font catalog registry
-    windowscodecs  # WIC, to decode the sign-in captcha
+    windowscodecs  # WIC captcha decoding and LAN preview JPEG encoding
     winmm
+    ws2_32
     ole32          # WASAPI, to play the camera's audio
     shlwapi
     shell32)
@@ -454,6 +456,21 @@ if(BUILD_TESTING)
         target_compile_options(always_on_top_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
     endif()
     add_test(NAME always_on_top COMMAND always_on_top_tests)
+
+    add_executable(lan_debug_tests
+        tests/LanDebugServerTests.cpp
+        src/app/LanDebugServer.cpp
+        src/app/I18n.cpp
+        src/app/Log.cpp
+        src/config/Config.cpp
+        src/util/Encoding.cpp)
+    target_include_directories(lan_debug_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${GENERATED_DIR}")
+    target_compile_definitions(lan_debug_tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(lan_debug_tests PRIVATE nlohmann_json ws2_32 windowscodecs ole32 crypt32 shell32)
+    if(MSVC)
+        target_compile_options(lan_debug_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME lan_debug_tests COMMAND lan_debug_tests)
 
     add_executable(elder_care_tests
         tests/ElderCareTests.cpp

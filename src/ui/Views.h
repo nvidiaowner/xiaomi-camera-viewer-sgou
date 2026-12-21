@@ -19,6 +19,7 @@ void drawCameraDiagnosticsWindow(App& app);
 
 // App-level preferences, persisted in config.json.
 void drawConfigurationDialog(App& app);
+void drawLanDebugSettings(App& app);
 
 // The live video grid.
 void drawGridView(App& app);

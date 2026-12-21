@@ -1083,6 +1083,8 @@ int App::run(HINSTANCE instance, int showCommand) {
         programUpdate_.check();
     }
 
+    lanPortDraft = config_.lanDebugPort;
+    if (config_.lanDebugEnabled) lanDebug.configure(config_.lanDebugPort);
     MSG message{};
     while (running_) {
         while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -1114,6 +1116,7 @@ int App::run(HINSTANCE instance, int showCommand) {
     }
 
     XV_INFO("shutting down");
+    lanDebug.configure(0);
     programUpdate_.cancel();
     cameraDiagnostics_.cancel();
     playback_.close();

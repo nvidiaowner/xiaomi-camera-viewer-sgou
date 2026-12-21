@@ -50,18 +50,27 @@ void pollPose(CareState& state, const ElderCareConfig& c, int64_t now) {
     }
 }
 
+std::shared_ptr<const LanFrame> readPreview(App& app, CameraStream& stream, int64_t now) {
+    auto image = std::make_shared<LanFrame>();
+    if (!stream.texture.readbackPose(app.gpu(),image->bgra,image->width,image->height)) return {};
+    if (app.config().lanDebugEnabled) {
+        stream.lanFrame = image;
+        stream.lanFrameTime = now;
+    }
+    return image;
+}
+
 void startPose(App& app, CameraStream& stream, int64_t now) {
     auto& state = stream.care;
     if (!stream.config.elderCare.useOnnx || state.onnxFailed || state.inference.busy() ||
         now < state.nextPose) return;
-    std::vector<uint8_t> image;
-    int w, h;
-    if (!stream.texture.readbackPose(app.gpu(), image, w, h)) return;
+    auto image = readPreview(app, stream, now);
+    if (!image) return;
     if (!state.model) state.model = std::make_shared<ElderCareOnnx>();
     state.poseFrame = now;
     state.nextPose = now + 500;
-    state.inference.start([model = state.model, image = std::move(image), w, h] {
-        return model->detect(image, w, h);
+    state.inference.start([model = state.model, image = std::move(image)] {
+        return model->detect(image->bgra, image->width, image->height);
     });
 }
 
@@ -107,6 +116,51 @@ void sampleCamera(App& app, CameraStream& stream, int64_t now) {
         FLASHWINFO flash{sizeof(FLASHWINFO), window, FLASHW_ALL, 4, 0};
         FlashWindowEx(&flash);
     }
+}
+
+LanCamera diagnostics(App& app, CameraStream& stream, int64_t now) {
+    const auto status = stream.worker ? stream.worker->status() : StreamWorker::Status{};
+    auto& care = stream.care;
+    LanCamera cam;
+    cam.name = stream.config.label();
+    cam.streamState = streamStateName(status.state);
+    cam.codec = status.codec;
+    cam.width = status.width;
+    cam.height = status.height;
+    cam.framesDecoded = status.framesDecoded;
+    cam.dropped = status.dropped;
+    cam.bytesReceived = status.bytesReceived;
+    cam.config = stream.config.elderCare;
+    cam.activeAlert = care.detector.active();
+    cam.caregiverPresent = care.detector.caregiverPresent(now);
+    cam.adapting = cam.config.enabled && care.detector.adapting(now);
+    cam.ptzOffset = care.detector.offset();
+    cam.occupancy = care.detector.occupancy();
+    cam.onnxFailed = care.onnxFailed;
+    cam.baselineSaved = care.baselineSaved;
+    cam.baselineError = care.baselineError;
+    cam.snoozeRemainingMs = std::max<int64_t>(0,care.detector.snoozedUntil()-now);
+    if (care.lastSample) cam.sampleAgeMs = now-care.lastSample;
+    if (care.resultFrame) cam.poseAgeMs = now-care.resultFrame;
+    if (cam.config.enabled && cam.config.useOnnx && cam.poseAgeMs >= 0 && cam.poseAgeMs <= 1200) {
+        cam.evidence = care.evidence;
+        cam.people = care.detections.people;
+    }
+    cam.history = care.history;
+    if (status.state == StreamState::Streaming && status.framesDecoded > 0) {
+        // A hidden tile with care disabled has no other consumer of pending frames.
+        // Preserve the detector's fresh-frame signal if we present between samples.
+        if (stream.lanDecoded != status.framesDecoded) {
+            if (stream.worker->present(app.gpu(),stream.texture)) care.fresh = cam.config.enabled;
+            if (stream.lanFrameTime != now) readPreview(app,stream,now);
+            stream.lanDecoded = status.framesDecoded;
+        }
+        if (now - stream.lanFrameTime <= 1500) cam.frame = stream.lanFrame;
+    } else {
+        stream.lanFrame.reset();
+        stream.lanDecoded = 0;
+    }
+    return cam;
 }
 
 bool timeSlider(const char* label, int& minute) {
@@ -264,6 +318,7 @@ void drawPanel(App& app, CameraStream& stream, int index) {
         if (state.soundError) ImGui::TextWrapped("%s", i18n::tr("Cannot play sound. Check the WAV file and audio device."));
         if (changed) saveElderCare(app, stream);
         if (state.saveError) ImGui::TextWrapped("%s", i18n::tr("Could not save the configuration. See the application log for details."));
+        if (ImGui::CollapsingHeader(i18n::tr("LAN diagnostics"))) drawLanDebugSettings(app);
         ImGui::SeparatorText(i18n::tr("Alert history (this session)"));
         if (state.history.empty()) ImGui::TextDisabled("%s", i18n::tr("No alerts yet"));
         for (auto it = state.history.rbegin(); it != state.history.rend(); ++it)
@@ -274,6 +329,48 @@ void drawPanel(App& app, CameraStream& stream, int index) {
 }
 
 } // namespace
+
+void drawLanDebugSettings(App& app) {
+    auto& config = app.config();
+    ImGui::TextWrapped("%s", i18n::tr("Trusted networks only. Anyone on the LAN can view all live cameras and diagnostics over HTTP without a password."));
+    bool changed = ImGui::Checkbox(i18n::tr("Share read-only diagnostics"), &config.lanDebugEnabled);
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt(i18n::tr("HTTP port"), &app.lanPortDraft, 0, 0);
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        app.lanPortDraft = std::clamp(app.lanPortDraft,1024,65535);
+        changed |= app.lanPortDraft != config.lanDebugPort;
+        config.lanDebugPort = app.lanPortDraft;
+    }
+    if (changed) {
+        app.lanDebug.configure(config.lanDebugEnabled ? config.lanDebugPort : 0);
+        app.nextLanUpdate = 0;
+        for (auto& stream : app.streams()) {
+            stream->lanFrame.reset();
+            stream->lanDecoded = 0;
+        }
+        app.lanSaveError = !config.save();
+    }
+    if (app.lanSaveError)
+        ImGui::TextWrapped("%s",i18n::tr("Could not save the configuration. See the application log for details."));
+    const auto status = app.lanDebug.status();
+    if (!config.lanDebugEnabled) {
+        ImGui::TextDisabled("%s",i18n::tr("Disabled"));
+    } else if (status.error) {
+        ImGui::TextColored(theme::kFailed,"%s",i18n::trFmt("Cannot listen on port {} (error {}).",
+                           config.lanDebugPort,status.error).c_str());
+    } else if (status.port != config.lanDebugPort) {
+        ImGui::TextDisabled("%s",i18n::tr("Starting HTTP server..."));
+    } else {
+        ImGui::TextColored(theme::kAccent,"%s",i18n::trFmt("Listening on port {}",status.port).c_str());
+        if (status.urls.empty())
+            ImGui::TextWrapped("%s",i18n::tr("No private IPv4 address found."));
+        for (const auto& url : status.urls) {
+            if (ImGui::Selectable(url.c_str(),false,ImGuiSelectableFlags_NoAutoClosePopups))
+                ImGui::SetClipboardText(url.c_str());
+            ImGui::SetItemTooltip("%s",i18n::tr("Click to copy the LAN URL"));
+        }
+    }
+}
 
 const char* careLabel(CareAlert alert) {
     if (alert == CareAlert::None) return i18n::tr("Returned to bed (auto-cleared)");
@@ -302,6 +399,15 @@ void pollElderCare(App& app) {
         }
     }
     app.careAlarm.update(highest, wav ? *wav : std::string{});
+    if (app.config().lanDebugEnabled && now >= app.nextLanUpdate) {
+        app.nextLanUpdate = now + 280;
+        std::vector<LanCamera> cameras;
+        if (app.signedIn()) {
+            cameras.reserve(app.streams().size());
+            for (auto& stream : app.streams()) cameras.push_back(diagnostics(app,*stream,now));
+        }
+        app.lanDebug.publish(std::move(cameras));
+    }
 }
 
 void openElderCare(App& app, CameraStream& stream) {
