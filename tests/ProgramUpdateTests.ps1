@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$HelperScript)
+param(
+    [Parameter(Mandatory)][string]$HelperScript,
+    [string]$SampleExecutable = '',
+    [string]$SampleArchitecture = ''
+)
 
 $ErrorActionPreference = 'Stop'
 . $HelperScript
@@ -122,18 +126,24 @@ try {
     Assert-Throws { Test-UpdatePayload $stage '9.8.7' 'x64' } 'missing XiaomiViewer.exe'
     $payload = Join-Path $testRoot 'payload'
     [IO.Directory]::CreateDirectory($payload) | Out-Null
-    $systemExecutable = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    Copy-Item -LiteralPath $systemExecutable -Destination (Join-Path $payload 'XiaomiViewer.exe')
-    Copy-Item -LiteralPath $systemExecutable -Destination (Join-Path $payload 'XiaomiViewerUpdater.exe')
+    $sampleSource = if ($SampleExecutable) { $SampleExecutable } else { [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName }
+    $copiedViewer = Join-Path $payload 'XiaomiViewer.exe'
+    Copy-Item -LiteralPath $sampleSource -Destination $copiedViewer
+    Copy-Item -LiteralPath $sampleSource -Destination (Join-Path $payload 'XiaomiViewerUpdater.exe')
     foreach ($name in @('xmbridge.dll', 'ProggyVector-Regular.ttf', 'update-program.ps1')) {
         [IO.File]::WriteAllText((Join-Path $payload $name), '')
     }
-    $systemVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($systemExecutable).ProductVersion
-    $systemArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
-    $otherArchitecture = if ($systemArchitecture -eq 'arm64') { 'x64' } else { 'arm64' }
-    Test-UpdatePayload $payload $systemVersion $systemArchitecture
-    Assert-Throws { Test-UpdatePayload $payload '9.8.7' $systemArchitecture } 'version does not match'
-    Assert-Throws { Test-UpdatePayload $payload $systemVersion $otherArchitecture } 'wrong architecture'
+    $sampleVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($copiedViewer).ProductVersion
+    Assert (-not [string]::IsNullOrWhiteSpace($sampleVersion)) 'Sample executable has no ProductVersion resource.'
+    $sampleArchitecture = if ($SampleArchitecture) {
+        $SampleArchitecture.ToLowerInvariant()
+    } else {
+        [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
+    }
+    $otherArchitecture = if ($sampleArchitecture -eq 'arm64') { 'x64' } else { 'arm64' }
+    Test-UpdatePayload $payload $sampleVersion $sampleArchitecture
+    Assert-Throws { Test-UpdatePayload $payload '9.8.7' $sampleArchitecture } 'version does not match'
+    Assert-Throws { Test-UpdatePayload $payload $sampleVersion $otherArchitecture } 'wrong architecture'
     $badNames = @("${prefix}../outside.txt", "${prefix}a.dll:stream", "${prefix}NUL.txt", "${prefix}nested/file.dll")
     for ($i = 0; $i -lt $badNames.Count; ++$i) {
         $zip = Join-Path $testRoot "bad-$i.zip"

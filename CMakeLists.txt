@@ -339,7 +339,9 @@ if(BUILD_TESTING)
 
     add_test(NAME program_update COMMAND powershell -NoProfile -NonInteractive
         -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ProgramUpdateTests.ps1"
-        -HelperScript "${CMAKE_CURRENT_SOURCE_DIR}/scripts/update-program.ps1")
+        -HelperScript "${CMAKE_CURRENT_SOURCE_DIR}/scripts/update-program.ps1"
+        -SampleExecutable "$<TARGET_FILE:XiaomiViewerUpdater>"
+        -SampleArchitecture "${XV_ARCHITECTURE}")
 
     add_executable(program_installer_tests
         tests/ProgramInstallerTests.cpp
