@@ -5,6 +5,7 @@
 #include <format>
 #include <string_view>
 
+#include "app/I18n.h"
 #include "app/Log.h"
 #include "media/AudioFormat.h"
 
@@ -74,7 +75,7 @@ void StreamWorker::start(D3D11Context& gpu, CameraConfig camera, AccountConfig a
         if (rawCapturePath_) {
             status_.rawCaptureState = RawCaptureState::Waiting;
             status_.rawCaptureFile = rawCapturePath_->filename().string();
-            status_.rawCaptureMessage = "Waiting for the camera stream";
+            status_.rawCaptureMessage = i18n::tr("Waiting for the camera stream");
             status_.rawCaptureCodec.clear();
             status_.rawCaptureAccessUnits = 0;
             status_.rawCaptureKeyframes = 0;
@@ -83,7 +84,7 @@ void StreamWorker::start(D3D11Context& gpu, CameraConfig camera, AccountConfig a
         } else if (status_.rawCaptureState == RawCaptureState::Waiting ||
                    status_.rawCaptureState == RawCaptureState::Capturing) {
             status_.rawCaptureState = RawCaptureState::Interrupted;
-            status_.rawCaptureMessage = "Stream restarted before capture completed";
+            status_.rawCaptureMessage = i18n::tr("Stream restarted before capture completed");
         }
     }
 
@@ -91,7 +92,7 @@ void StreamWorker::start(D3D11Context& gpu, CameraConfig camera, AccountConfig a
     permanent_.store(false, std::memory_order_release);
     running_.store(true, std::memory_order_release);
 
-    setStatus(StreamState::Connecting, "Connecting");
+    setStatus(StreamState::Connecting, i18n::tr("Connecting"));
 
     thread_ = std::thread(&StreamWorker::run, this, &gpu);
     ptzThread_ = std::thread(&StreamWorker::ptzLoop, this);
@@ -114,7 +115,7 @@ void StreamWorker::stop() {
         rawCapturePath_.reset();
         rawCaptureStopRequested_.store(false, std::memory_order_release);
         publishRawCaptureStatus(RawCaptureState::Interrupted,
-                                "Stream stopped before capture began", "", 0, 0, 0, 0);
+                                i18n::tr("Stream stopped before capture began"), "", 0, 0, 0, 0);
     }
 
     std::scoped_lock lock(frameMutex_);
@@ -172,7 +173,7 @@ void StreamWorker::run(D3D11Context* gpu) {
             status_.attempt = attempt;
         }
         setStatus(StreamState::Reconnecting,
-                  std::format("Reconnecting in {}s", static_cast<int>(delay.count())));
+                  i18n::trFmt("Reconnecting in {}s", static_cast<int>(delay.count())));
 
         // Sleep in slices so stopping stays responsive.
         constexpr auto kSlice = 100ms;
@@ -186,11 +187,11 @@ void StreamWorker::run(D3D11Context* gpu) {
     }
 
     running_.store(false, std::memory_order_release);
-    setStatus(StreamState::Idle, "Stopped");
+    setStatus(StreamState::Idle, i18n::tr("Stopped"));
 }
 
 bool StreamWorker::session(D3D11Context& gpu) {
-    setStatus(StreamState::Connecting, "Negotiating with the camera");
+    setStatus(StreamState::Connecting, i18n::tr("Negotiating with the camera"));
 
     Json request{
         {"user_id", account_.userId},
@@ -234,7 +235,7 @@ bool StreamWorker::session(D3D11Context& gpu) {
         status_.host = info.value("host", std::string());
         status_.protocol = info.value("protocol", std::string());
     }
-    setStatus(StreamState::Streaming, "Waiting for the first keyframe");
+    setStatus(StreamState::Streaming, i18n::tr("Waiting for the first keyframe"));
 
     setCurrentStream(stream);
 
@@ -277,7 +278,8 @@ bool StreamWorker::session(D3D11Context& gpu) {
 
     if (rawCapturePending) {
         publishRawCaptureStatus(RawCaptureState::Waiting,
-                                "Connected; waiting for H.265 video packets", "", 0, 0, 0, 0);
+                                i18n::tr("Connected; waiting for H.265 video packets"), "", 0, 0, 0,
+                                0);
     }
 
     VideoDecoder decoder;
@@ -301,12 +303,12 @@ bool StreamWorker::session(D3D11Context& gpu) {
             break;
         }
         if (rawCaptureStopRequested_.exchange(false, std::memory_order_acq_rel)) {
-            finishRawCapture(RawCaptureState::Interrupted, "Capture stopped by the user");
+            finishRawCapture(RawCaptureState::Interrupted, i18n::tr("Capture stopped by the user"));
         }
         if (rawCapturePending &&
             std::chrono::steady_clock::now() >= rawCaptureDeadline) {
             finishRawCapture(RawCaptureState::Failed,
-                             "No H.265 video packet arrived before the capture timed out");
+                             i18n::tr("No H.265 video packet arrived before the capture timed out"));
         }
         if (meta.size == 0) {
             continue; // buffer was grown; the frame itself was dropped
@@ -334,11 +336,13 @@ bool StreamWorker::session(D3D11Context& gpu) {
                                     : meta.codec == XMB_CODEC_H264 ? "H.264" : "Unknown";
             rawCaptureCodec = codec;
             if (std::chrono::steady_clock::now() >= rawCaptureDeadline) {
-                finishRawCapture(RawCaptureState::Failed,
-                                 "No H.265 video packet arrived before the capture timed out");
+                finishRawCapture(
+                    RawCaptureState::Failed,
+                    i18n::tr("No H.265 video packet arrived before the capture timed out"));
             } else if (meta.codec != XMB_CODEC_H265) {
-                finishRawCapture(RawCaptureState::Failed,
-                                 "The camera sent H.264; no H.265 capture file was written");
+                finishRawCapture(
+                    RawCaptureState::Failed,
+                    i18n::tr("The camera sent H.264; no H.265 capture file was written"));
             } else {
                 std::string error;
                 if (!rawCapture.open(*rawCapturePath, error)) {
@@ -349,7 +353,7 @@ bool StreamWorker::session(D3D11Context& gpu) {
                     rawCaptureClockStarted = true;
                     rawCaptureStartedAt = std::chrono::steady_clock::now();
                     publishRawCaptureStatus(RawCaptureState::Capturing,
-                                            "Capturing H.265 video packets", rawCaptureCodec,
+                                            i18n::tr("Capturing H.265 video packets"), rawCaptureCodec,
                                             rawCaptureAccessUnits, rawCaptureKeyframes,
                                             rawCapture.bytesWritten(), rawCaptureElapsedMs());
                 }
@@ -359,13 +363,14 @@ bool StreamWorker::session(D3D11Context& gpu) {
         if (rawCaptureActive) {
             if (meta.codec != XMB_CODEC_H265) {
                 finishRawCapture(RawCaptureState::Failed,
-                                 "The video codec changed during the H.265 capture");
+                                 i18n::tr("The video codec changed during the H.265 capture"));
             } else if (std::chrono::steady_clock::now() - rawCaptureStartedAt >=
                        kRawCaptureDuration) {
-                finishRawCapture(RawCaptureState::Complete, "10-second H.265 capture complete");
+                finishRawCapture(RawCaptureState::Complete,
+                                 i18n::tr("10-second H.265 capture complete"));
             } else if (meta.size > kRawCaptureMaxBytes - rawCapture.bytesWritten()) {
                 finishRawCapture(RawCaptureState::Complete,
-                                 "32 MiB H.265 capture limit reached");
+                                 i18n::tr("32 MiB H.265 capture limit reached"));
             } else {
                 std::string error;
                 if (!rawCapture.write(buffer.data(), meta.size, error)) {
@@ -376,16 +381,16 @@ bool StreamWorker::session(D3D11Context& gpu) {
                         ++rawCaptureKeyframes;
                     }
                     publishRawCaptureStatus(
-                        RawCaptureState::Capturing, "Capturing H.265 video packets",
+                        RawCaptureState::Capturing, i18n::tr("Capturing H.265 video packets"),
                         rawCaptureCodec, rawCaptureAccessUnits, rawCaptureKeyframes,
                         rawCapture.bytesWritten(), rawCaptureElapsedMs());
                     if (rawCapture.bytesWritten() >= kRawCaptureMaxBytes) {
                         finishRawCapture(RawCaptureState::Complete,
-                                         "32 MiB H.265 capture limit reached");
+                                         i18n::tr("32 MiB H.265 capture limit reached"));
                     } else if (std::chrono::steady_clock::now() - rawCaptureStartedAt >=
                                kRawCaptureDuration) {
                         finishRawCapture(RawCaptureState::Complete,
-                                         "10-second H.265 capture complete");
+                                         i18n::tr("10-second H.265 capture complete"));
                     }
                 }
             }
@@ -411,7 +416,7 @@ bool StreamWorker::session(D3D11Context& gpu) {
                 continue;
             }
             sawKeyframe = true;
-            setStatus(StreamState::Streaming, "Live");
+            setStatus(StreamState::Streaming, i18n::tr("Live"));
             const char* codec = meta.codec == XMB_CODEC_H265 ? "H.265" : "H.264";
             {
                 std::scoped_lock lock(statusMutex_);

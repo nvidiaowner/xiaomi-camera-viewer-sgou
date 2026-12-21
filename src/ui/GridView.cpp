@@ -8,6 +8,7 @@
 #include <format>
 
 #include "app/App.h"
+#include "app/I18n.h"
 #include "app/Theme.h"
 
 namespace xv {
@@ -206,10 +207,10 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             ImGui::Image(reinterpret_cast<ImTextureID>(stream.texture.view()), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
         } else {
-            const char* note = !stream.config.enabled ? "Disabled"
+            const char* note = !stream.config.enabled ? i18n::tr("Disabled")
                                : status.state == StreamState::Failed
-                                   ? "Not connected"
-                                   : "Connecting...";
+                                   ? i18n::tr("Not connected")
+                                   : i18n::tr("Connecting...");
             ImGui::Dummy(ImVec2(available.x, 0));
             ui::centeredNote(note, available.x, videoHeight);
         }
@@ -258,21 +259,21 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         std::string recording;
         if (status.recording) {
             const auto seconds = status.recordedMs / 1000;
-            recording = std::format("REC {}:{:02}", seconds / 60, seconds % 60);
+            recording = i18n::trFmt("REC {}:{:02}", seconds / 60, seconds % 60);
         }
         if (app.globallyRecording(stream)) {
             const GlobalRecorder::Status global = app.globalRecordingStatus();
             std::string all;
             if (global.state == GlobalRecorder::State::Preparing) {
-                all = "ALL STARTING";
+                all = i18n::tr("ALL STARTING");
             } else {
                 const auto seconds = global.durationMs / 1000;
-                all = std::format("ALL REC {}:{:02}", seconds / 60, seconds % 60);
+                all = i18n::trFmt("ALL REC {}:{:02}", seconds / 60, seconds % 60);
             }
             recording = recording.empty() ? all : std::format("{}  {}", recording, all);
         }
 
-        const char* audible = status.audible ? "AUDIO" : "";
+        const char* audible = status.audible ? i18n::tr("AUDIO") : "";
 
         if (!detail.empty() || !recording.empty() || status.audible) {
             constexpr float kGap = 10.0f;
@@ -288,7 +289,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
 
             if (status.audible) {
                 ImGui::TextColored(theme::kAccent, "%s", audible);
-                ImGui::SetItemTooltip("This is the camera you are hearing");
+                ImGui::SetItemTooltip("%s", i18n::tr("This is the camera you are hearing"));
                 if (!recording.empty() || !detail.empty()) {
                     ImGui::SameLine(0.0f, kGap);
                 }
@@ -325,7 +326,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         ImGui::EndDragDropTarget();
     }
     if (reorderEnabled && ImGui::IsItemHovered()) {
-        ImGui::SetItemTooltip("Drag to change camera order");
+        ImGui::SetItemTooltip("%s", i18n::tr("Drag to change camera order"));
     }
 
     ImGui::PopStyleColor(2);
@@ -426,10 +427,10 @@ void drawToolbar(App& app) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 8));
     if (ImGui::BeginChild("##toolbar", ImVec2(0, 0),
                           ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders)) {
-        ImGui::TextColored(theme::kMuted, "Layout");
+        ImGui::TextColored(theme::kMuted, "%s", i18n::tr("Layout"));
         ImGui::SameLine();
 
-        constexpr const char* kLayoutNames[] = {"Single", "2 x 2", "3 x 3", "Auto"};
+        const char* kLayoutNames[] = {i18n::tr("Single"), "2 x 2", "3 x 3", i18n::tr("Auto")};
         int layout = static_cast<int>(app.config().layout);
         ImGui::SetNextItemWidth(120.0f);
         if (ImGui::Combo("##layout", &layout, kLayoutNames, IM_ARRAYSIZE(kLayoutNames))) {
@@ -442,10 +443,12 @@ void drawToolbar(App& app) {
         ImGui::SameLine();
 
         bool fullscreen = app.fullscreenTile();
-        if (ImGui::Checkbox("Focus one tile", &fullscreen)) {
+        if (ImGui::Checkbox(i18n::tr("Focus one tile"), &fullscreen)) {
             app.setFullscreenTile(fullscreen);
         }
-        ImGui::SetItemTooltip("Show only the selected camera. Double-clicking a tile does the same.");
+        ImGui::SetItemTooltip(
+            "%s",
+            i18n::tr("Show only the selected camera. Double-clicking a tile does the same."));
 
         ImGui::SameLine();
         ImGui::Dummy(ImVec2(12, 0));
@@ -454,42 +457,46 @@ void drawToolbar(App& app) {
         const GlobalRecorder::Status global = app.globalRecordingStatus();
         const bool globalBusy = app.globalRecordingActive();
         ImGui::BeginDisabled(!globalBusy && !app.globalRecordingAvailable());
-        if (ImGui::Button(globalBusy ? "Stop global REC" : "Record all live")) {
+        if (ImGui::Button(i18n::tr(globalBusy ? "Stop global REC" : "Record all live"))) {
             app.toggleGlobalRecording();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("One video track per live view and one audio track per physical "
-                              "camera in a single MKV (Shift+R)");
+        ImGui::SetItemTooltip(
+            "%s",
+            i18n::tr("One video track per live view and one audio track per physical "
+                     "camera in a single MKV (Shift+R)"));
 
         if (global.state == GlobalRecorder::State::Preparing) {
             ImGui::SameLine();
-            ImGui::TextColored(theme::kPending, "Preparing %zu/%zu", global.prepared,
-                               global.participants);
+            ImGui::TextColored(
+                theme::kPending, "%s",
+                i18n::trFmt("Preparing {}/{}", global.prepared, global.participants).c_str());
         } else if (global.state == GlobalRecorder::State::Recording) {
             ImGui::SameLine();
             const int64_t seconds = global.durationMs / 1000;
-            ImGui::TextColored(theme::kFailed, "REC %lld:%02lld  %s",
-                               static_cast<long long>(seconds / 60),
-                               static_cast<long long>(seconds % 60),
-                               ui::humanBytes(global.bytes).c_str());
+            ImGui::TextColored(
+                theme::kFailed, "%s",
+                i18n::trFmt("REC {}:{:02}  {}", static_cast<long long>(seconds / 60),
+                            static_cast<long long>(seconds % 60), ui::humanBytes(global.bytes))
+                    .c_str());
         } else if (global.state == GlobalRecorder::State::Error) {
             ImGui::SameLine();
-            ImGui::TextColored(theme::kFailed, "Recording stopped");
+            ImGui::TextColored(theme::kFailed, "%s", i18n::tr("Recording stopped"));
             ImGui::SetItemTooltip("%s", global.error.c_str());
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Reconnect all")) {
+        if (ImGui::Button(i18n::tr("Reconnect all"))) {
             app.startStreams();
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Manage cameras")) {
+        if (ImGui::Button(i18n::tr("Manage cameras"))) {
             app.setScreen(Screen::Cameras);
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Camera settings")) {
+        if (ImGui::Button(i18n::tr("Camera settings"))) {
             app.setScreen(Screen::Settings);
         }
     }
@@ -522,7 +529,8 @@ void drawGridView(App& app) {
 
     if (streams.empty()) {
         const ImVec2 available = ImGui::GetContentRegionAvail();
-        ui::centeredNote("No cameras yet. Use Manage cameras to add one.", available.x, available.y);
+        ui::centeredNote(i18n::tr("No cameras yet. Use Manage cameras to add one."), available.x,
+                         available.y);
         ImGui::EndChild();
         ImGui::PopStyleVar();
         return;
@@ -570,8 +578,10 @@ void drawGridView(App& app) {
     }
 
     if (visible < streams.size()) {
-        ImGui::TextColored(theme::kPending, "%zu more camera(s) do not fit this layout.",
-                           streams.size() - visible);
+        ImGui::TextColored(
+            theme::kPending, "%s",
+            i18n::trFmt("{} more camera(s) do not fit this layout.", streams.size() - visible)
+                .c_str());
     }
 
     ImGui::EndChild();

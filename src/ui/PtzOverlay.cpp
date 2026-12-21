@@ -10,6 +10,7 @@
 #include <string>
 
 #include "app/App.h"
+#include "app/I18n.h"
 #include "app/Theme.h"
 #include "cloud/Miot.h"
 
@@ -128,7 +129,7 @@ Controls readControls(const App& app, const CameraStream& stream) {
         } else if (controls.recording) {
             // Kept short because it has to fit beside the button. What it is
             // waiting for is a keyframe, which the tooltip says.
-            controls.recordingLabel = "starting";
+            controls.recordingLabel = i18n::tr("starting");
         }
     }
 
@@ -185,8 +186,12 @@ PadMetrics measurePad(const Controls& controls) {
     // The two buttons keep their widths whichever labels they show. The recording
     // status below them is measured from a specimen so the pad does not move as
     // its elapsed time and file size change.
-    m.record = ImVec2(std::max(buttonWidthFor(kRecordLabel), buttonWidthFor(kStopLabel)), frame);
-    m.listen = ImVec2(std::max(buttonWidthFor(kListenLabel), buttonWidthFor(kMuteLabel)), frame);
+    m.record = ImVec2(std::max(buttonWidthFor(i18n::tr(kRecordLabel)),
+                               buttonWidthFor(i18n::tr(kStopLabel))),
+                      frame);
+    m.listen = ImVec2(std::max(buttonWidthFor(i18n::tr(kListenLabel)),
+                               buttonWidthFor(i18n::tr(kMuteLabel))),
+                      frame);
 
     // Wide enough for the widest row, so nothing has to be cut short.
     float width = m.record.x + m.spacing.x + m.listen.x;
@@ -198,15 +203,15 @@ PadMetrics measurePad(const Controls& controls) {
         width = std::max(width, arrow * 3.0f + m.spacing.x * 2.0f);
     }
     if (toggles) {
-        width = std::max(width, (std::max(buttonWidthFor(kAlarmLabel),
-                                          buttonWidthFor(kLightLabel))) *
+        width = std::max(width, (std::max(buttonWidthFor(i18n::tr(kAlarmLabel)),
+                                          buttonWidthFor(i18n::tr(kLightLabel)))) *
                                         2.0f +
                                     m.spacing.x);
     }
     if (segments > 0) {
         float segment = 0.0f;
         for (const MiotEnumOption& option : controls.night.property->options) {
-            segment = std::max(segment, nightButtonWidthFor(option.label));
+            segment = std::max(segment, nightButtonWidthFor(i18n::tr(option.label)));
         }
         width = std::max(width, segment * static_cast<float>(segments) +
                                    m.spacing.x * static_cast<float>(segments - 1));
@@ -269,7 +274,7 @@ bool litButton(const char* label, bool lit, ImVec2 size, ImVec4 tint) {
 void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
                        const Controls& controls) {
     if (controls.unavailable) {
-        ImGui::TextColored(theme::kFailed, "Controls unavailable");
+        ImGui::TextColored(theme::kFailed, "%s", i18n::tr("Controls unavailable"));
         ImGui::SetItemTooltip("%s", stream.miotError.c_str());
         return;
     }
@@ -282,24 +287,24 @@ void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
     if (controls.alarm.shown) {
         // Red, because this one is a siren and setting it off by accident is
         // worth making obvious.
-        if (litButton(kAlarmLabel, controls.alarm.on(), toggleSize, theme::kFailed)) {
+        if (litButton(i18n::tr(kAlarmLabel), controls.alarm.on(), toggleSize, theme::kFailed)) {
             app.writeSetting(stream, *controls.alarm.property, Json(!controls.alarm.on()));
         }
-        ImGui::SetItemTooltip("The camera's audible alarm");
+        ImGui::SetItemTooltip("%s", i18n::tr("The camera's audible alarm"));
     }
 
     if (controls.light.shown) {
         if (both) {
             ImGui::SameLine();
         }
-        if (litButton(kLightLabel, controls.light.on(), toggleSize, theme::kAccent)) {
+        if (litButton(i18n::tr(kLightLabel), controls.light.on(), toggleSize, theme::kAccent)) {
             app.writeSetting(stream, *controls.light.property, Json(!controls.light.on()));
         }
-        ImGui::SetItemTooltip("The camera's fill light");
+        ImGui::SetItemTooltip("%s", i18n::tr("The camera's fill light"));
     }
 
     if (controls.night.shown) {
-        ImGui::TextColored(theme::kMuted, "Night vision");
+        ImGui::TextColored(theme::kMuted, "%s", i18n::tr("Night vision"));
 
         const auto& options = controls.night.property->options;
         for (size_t i = 0; i < options.size(); ++i) {
@@ -307,7 +312,8 @@ void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
                 ImGui::SameLine();
             }
             const bool active = options[i].value == controls.night.current();
-            if (litButton(options[i].label, active, pad.segment, theme::kAccent) && !active) {
+            if (litButton(i18n::tr(options[i].label), active, pad.segment, theme::kAccent) &&
+                !active) {
                 app.writeSetting(stream, *controls.night.property, Json(options[i].value));
             }
         }
@@ -323,22 +329,28 @@ void drawListenControl(App& app, CameraStream& stream, const PadMetrics& pad,
     const bool silent = controls.audioFormat.empty();
 
     ImGui::BeginDisabled(silent);
-    if (litButton(controls.listening ? kMuteLabel : kListenLabel, controls.listening, pad.listen,
-                  theme::kAccent)) {
+    if (litButton(i18n::tr(controls.listening ? kMuteLabel : kListenLabel), controls.listening,
+                  pad.listen, theme::kAccent)) {
         app.toggleListening(stream);
     }
     ImGui::EndDisabled();
 
     if (silent) {
-        ImGui::SetItemTooltip("This camera is not sending any audio");
+        ImGui::SetItemTooltip("%s", i18n::tr("This camera is not sending any audio"));
     } else if (!controls.audioError.empty()) {
-        ImGui::SetItemTooltip("No sound: %s", controls.audioError.c_str());
+        ImGui::SetItemTooltip("%s", i18n::trFmt("No sound: {}", controls.audioError).c_str());
     } else if (controls.listening) {
-        ImGui::SetItemTooltip("Listening to %s. Use the Windows volume mixer to set the level.",
-                              controls.audioFormat.c_str());
+        ImGui::SetItemTooltip(
+            "%s",
+            i18n::trFmt("Listening to {}. Use the Windows volume mixer to set the level.",
+                        controls.audioFormat)
+                .c_str());
     } else {
-        ImGui::SetItemTooltip("Hear this camera (%s). Only one camera plays at a time.",
-                              controls.audioFormat.c_str());
+        ImGui::SetItemTooltip(
+            "%s",
+            i18n::trFmt("Hear this camera ({}). Only one camera plays at a time.",
+                        controls.audioFormat)
+                .c_str());
     }
 }
 
@@ -347,20 +359,23 @@ void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
     const float rowStart = ImGui::GetCursorPosX();
     const float rowWidth = ImGui::GetContentRegionAvail().x;
 
-    if (litButton(controls.recording ? kStopLabel : kRecordLabel, controls.recording, pad.record,
-                  theme::kFailed)) {
+    if (litButton(i18n::tr(controls.recording ? kStopLabel : kRecordLabel), controls.recording,
+                  pad.record, theme::kFailed)) {
         app.toggleRecording(stream);
     }
 
     if (!controls.recordingError.empty()) {
-        ImGui::SetItemTooltip("Recording stopped: %s", controls.recordingError.c_str());
+        ImGui::SetItemTooltip("%s",
+                              i18n::trFmt("Recording stopped: {}", controls.recordingError).c_str());
     } else if (controls.recordingLive) {
-        ImGui::SetItemTooltip("Writing %s", controls.recordingFile.c_str());
+        ImGui::SetItemTooltip("%s", i18n::trFmt("Writing {}", controls.recordingFile).c_str());
     } else if (controls.recording) {
-        ImGui::SetItemTooltip("Waiting for a keyframe, which is where the file has to start");
+        ImGui::SetItemTooltip(
+            "%s", i18n::tr("Waiting for a keyframe, which is where the file has to start"));
     } else {
-        ImGui::SetItemTooltip("Save this stream to a Matroska file, exactly as the camera "
-                              "sends it, with its audio");
+        ImGui::SetItemTooltip(
+            "%s", i18n::tr("Save this stream to a Matroska file, exactly as the camera "
+                           "sends it, with its audio"));
     }
 
     ImGui::SameLine(rowStart + rowWidth - pad.listen.x);

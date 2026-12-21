@@ -82,7 +82,7 @@ try {
         assets = @([pscustomobject]@{
             name = 'XiaomiViewer-win-arm64.zip'; state = 'uploaded'; size = 100
             digest = 'sha256:' + ('a' * 64)
-            browser_download_url = 'https://github.com/lubos-hnanicek/xiaomi-camera-viewer/releases/download/v9.8.7/XiaomiViewer-win-arm64.zip'
+            browser_download_url = 'https://github.com/nvidiaowner/xiaomi-camera-viewer-sgou/releases/download/v9.8.7/XiaomiViewer-win-arm64.zip'
         })
     }
     function Invoke-RestMethod { return $script:FixtureRelease }

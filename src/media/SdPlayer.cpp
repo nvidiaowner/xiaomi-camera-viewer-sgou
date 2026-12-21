@@ -15,6 +15,7 @@ extern "C" {
 #include <libavutil/frame.h>
 }
 
+#include "app/I18n.h"
 #include "app/Log.h"
 
 namespace xv {
@@ -144,7 +145,7 @@ void SdPlayer::open(D3D11Context& gpu, CameraConfig camera, AccountConfig accoun
     playingFrom_.store(0, std::memory_order_release);
     invalidatePicture();
 
-    setState(SdState::Connecting, "Connecting to the camera");
+    setState(SdState::Connecting, i18n::tr("Connecting to the camera"));
 
     thread_ = std::thread(&SdPlayer::run, this, &gpu);
     commandThread_ = std::thread(&SdPlayer::commandLoop, this);
@@ -203,7 +204,7 @@ void SdPlayer::run(D3D11Context* gpu) {
         return;
     }
 
-    setState(SdState::Loading, "Reading the card's catalogue");
+    setState(SdState::Loading, i18n::tr("Reading the card's catalogue"));
     commandSignal_.notify_all();
 
     VideoDecoder decoder;
@@ -237,7 +238,7 @@ void SdPlayer::run(D3D11Context* gpu) {
     }
 
     if (!stopping_.load(std::memory_order_acquire)) {
-        setError("The camera ended the session");
+        setError(i18n::tr("The camera ended the session"));
     }
 
     // close() may already have taken the handle to unblock this loop.
@@ -351,7 +352,7 @@ void SdPlayer::commandLoop() {
                 status_.position = 0;
                 status_.requested = 0;
             }
-            setState(SdState::Ready, usesFilePlayback() ? "Pick a clip" : "Live");
+            setState(SdState::Ready, i18n::tr(usesFilePlayback() ? "Pick a clip" : "Live"));
             continue;
         }
 
@@ -371,7 +372,7 @@ void SdPlayer::commandLoop() {
                 clips_.begin(), clips_.end(), wantPlay,
                 [](int64_t instant, const SdClip& c) { return instant < c.start; });
             if (after == clips_.begin()) {
-                setError("The card holds nothing that far back");
+                setError(i18n::tr("The card holds nothing that far back"));
                 continue;
             }
             const auto found = std::prev(after);
@@ -379,7 +380,7 @@ void SdPlayer::commandLoop() {
             index = static_cast<size_t>(std::distance(clips_.begin(), found));
         }
 
-        setState(SdState::Playing, "Asking the camera for the recording");
+        setState(SdState::Playing, i18n::tr("Asking the camera for the recording"));
 
         // Far enough ahead that the camera runs on into the clips that follow
         // rather than stopping at the end of this one. It restarts its
@@ -402,7 +403,7 @@ void SdPlayer::commandLoop() {
             awaitingFirstFrame_.store(false, std::memory_order_release);
             // The camera listed this clip and now cannot open it, which happens
             // when the card has wrapped since the catalogue was read.
-            setError("The camera no longer has that recording");
+            setError(i18n::tr("The camera no longer has that recording"));
             continue;
         }
 
@@ -413,7 +414,7 @@ void SdPlayer::commandLoop() {
             std::scoped_lock lock(statusMutex_);
             status_.requested = clip.start;
         }
-        setState(SdState::Playing, "Playing");
+        setState(SdState::Playing, i18n::tr("Playing"));
 
         XV_INFO("{}: playing from {} ({}s)", camera_.label(), clip.start, clip.duration);
     }
@@ -443,7 +444,7 @@ void SdPlayer::loadCatalogue() {
     }
 
     if (clips.empty()) {
-        setError("The camera has no recordings, or no card");
+        setError(i18n::tr("The camera has no recordings, or no card"));
         return;
     }
 
@@ -469,7 +470,7 @@ void SdPlayer::loadCatalogue() {
         status_.newest = newest;
     }
 
-    setState(SdState::Ready, usesFilePlayback() ? "Pick a clip" : "Live");
+    setState(SdState::Ready, i18n::tr(usesFilePlayback() ? "Pick a clip" : "Live"));
 }
 
 void SdPlayer::onFrame(const uint8_t* data, const XmbFrame& meta, VideoDecoder& decoder,
@@ -725,12 +726,12 @@ void SdPlayer::saveClips(std::vector<SdClip> clips, std::filesystem::path direct
             std::scoped_lock status(statusMutex_);
             status_.saveDone = 0;
             status_.saveTotal = clips.size();
-            status_.saveMessage = std::format("Saving 0 of {}", clips.size());
+            status_.saveMessage = i18n::trFmt("Saving 0 of {}", clips.size());
         } else {
             std::scoped_lock status(statusMutex_);
             status_.saveTotal += clips.size();
             status_.saveMessage =
-                std::format("Saving {} of {}", status_.saveDone, status_.saveTotal);
+                i18n::trFmt("Saving {} of {}", status_.saveDone, status_.saveTotal);
         }
         saveDirectory_ = std::move(directory);
         for (SdClip& clip : clips) {
@@ -781,7 +782,7 @@ void SdPlayer::saveOne(const SdClip& clip, const std::filesystem::path& director
         }
         std::scoped_lock lock(statusMutex_);
         status_.saveDone++;
-        status_.saveMessage = error.empty() ? "Could not save that clip" : error;
+        status_.saveMessage = error.empty() ? i18n::tr("Could not save that clip") : error;
         XV_WARN("{}: could not save clip {}: {}", camera_.label(), clip.start, error);
         return;
     }
@@ -796,7 +797,7 @@ void SdPlayer::saveOne(const SdClip& clip, const std::filesystem::path& director
         std::filesystem::remove(temp, ec);
         std::scoped_lock lock(statusMutex_);
         status_.saveDone++;
-        status_.saveMessage = "Could not write " + utf8Of(dest);
+        status_.saveMessage = i18n::trFmt("Could not write {}", utf8Of(dest));
         XV_WARN("{}: could not keep {}: {}", camera_.label(), utf8Of(dest), ec.message());
         return;
     }
@@ -812,14 +813,14 @@ void SdPlayer::saveOne(const SdClip& clip, const std::filesystem::path& director
     status_.saveDone++;
     if (more) {
         status_.saveMessage =
-            std::format("Saving {} of {}", status_.saveDone, status_.saveTotal);
+            i18n::trFmt("Saving {} of {}", status_.saveDone, status_.saveTotal);
     } else if (status_.saveDone == status_.saveTotal) {
         status_.saveMessage = status_.saveTotal == 1
-                                  ? "Saved 1 clip"
-                                  : std::format("Saved {} clips", status_.saveTotal);
+                                  ? std::string(i18n::tr("Saved 1 clip"))
+                                  : i18n::trFmt("Saved {} clips", status_.saveTotal);
     } else {
         status_.saveMessage =
-            std::format("Saved {} of {}", status_.saveDone, status_.saveTotal);
+            i18n::trFmt("Saved {} of {}", status_.saveDone, status_.saveTotal);
     }
 }
 
@@ -899,12 +900,12 @@ bool SdPlayer::fetchRecordingFile(const SdClip& clip, uint32_t channel, std::fil
         return false;
     }
     if (!answer.value("found", false)) {
-        error = "The camera no longer has that recording";
+        error = i18n::tr("The camera no longer has that recording");
         return false;
     }
     const std::string stored = answer.value("path", std::string{});
     if (stored.empty()) {
-        error = "The camera sent a recording with no file";
+        error = i18n::tr("The camera sent a recording with no file");
         return false;
     }
     path = std::filesystem::path(std::u8string(
@@ -987,7 +988,7 @@ void SdPlayer::runFilePlayback(int64_t instant) {
             clips_.begin(), clips_.end(), instant,
             [](int64_t t, const SdClip& c) { return t < c.start; });
         if (after == clips_.begin()) {
-            setError("The card holds nothing that far back");
+            setError(i18n::tr("The card holds nothing that far back"));
             return;
         }
         const auto found = std::prev(after);
@@ -995,7 +996,7 @@ void SdPlayer::runFilePlayback(int64_t instant) {
         index = static_cast<size_t>(std::distance(clips_.begin(), found));
     }
 
-    setState(SdState::Playing, "Fetching the recording");
+    setState(SdState::Playing, i18n::tr("Fetching the recording"));
 
     if (!enqueueClip(index, true)) {
         filePlaying_.store(false, std::memory_order_release);

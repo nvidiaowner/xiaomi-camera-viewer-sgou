@@ -2,10 +2,12 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace xv::encoding {
 
+std::wstring utf8ToWide(std::string_view value);
 std::wstring quoteArgument(const std::wstring& value);
 std::wstring createProcessCommand(const std::wstring& executable,
                                   const std::wstring& parameters);

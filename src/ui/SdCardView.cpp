@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "app/App.h"
+#include "app/I18n.h"
 #include "app/Theme.h"
 
 namespace xv {
@@ -208,19 +209,19 @@ void drawToolbar(App& app) {
         ImGui::TextUnformatted(player.camera().label().c_str());
         ImGui::SameLine();
 
-        ImGui::TextColored(stateColor(status.state), "%s", stateLabel(status));
+        ImGui::TextColored(stateColor(status.state), "%s", i18n::tr(stateLabel(status)));
         ImGui::SameLine();
 
         ImGui::BeginDisabled(status.state == SdState::Connecting);
-        if (ImGui::Button("Back to live")) {
+        if (ImGui::Button(i18n::tr("Back to live"))) {
             app.closeSdPlayback();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Closes the card and returns to the live grid.");
+        ImGui::SetItemTooltip("%s", i18n::tr("Closes the card and returns to the live grid."));
         ImGui::SameLine();
 
         bool audible = status.audible;
-        if (ImGui::Checkbox("Sound", &audible)) {
+        if (ImGui::Checkbox(i18n::tr("Sound"), &audible)) {
             app.toggleSdListening();
         }
         ImGui::SameLine();
@@ -235,9 +236,12 @@ void drawToolbar(App& app) {
             ImGui::TextDisabled("%s", status.message.c_str());
         } else if (status.clips > 0) {
             LocalClock clock;
-            ImGui::TextDisabled("%zu clips, %s to %s", status.clips,
-                                formatLocal(clock.toLocal(status.oldest), "full").c_str(),
-                                formatLocal(clock.toLocal(status.newest), "full").c_str());
+            ImGui::TextDisabled(
+                "%s",
+                i18n::trFmt("{} clips, {} to {}", status.clips,
+                            formatLocal(clock.toLocal(status.oldest), "full"),
+                            formatLocal(clock.toLocal(status.newest), "full"))
+                    .c_str());
         } else {
             ImGui::TextDisabled("%s", status.message.c_str());
         }
@@ -264,14 +268,14 @@ int64_t drawBrowser(App& app, float height) {
 
     if (ImGui::BeginChild("##sd-browser", ImVec2(280, height), ImGuiChildFlags_Borders)) {
         if (state.days.empty()) {
-            ui::centeredNote(status.state == SdState::Loading ? "Reading the card..."
-                                                             : "Nothing on the card",
+            ui::centeredNote(i18n::tr(status.state == SdState::Loading ? "Reading the card..."
+                                                                       : "Nothing on the card"),
                              ImGui::GetContentRegionAvail().x, 80.0f);
             ImGui::EndChild();
             return 0;
         }
 
-        ImGui::TextDisabled("Day");
+        ImGui::TextDisabled("%s", i18n::tr("Day"));
         if (ImGui::BeginListBox("##sd-days", ImVec2(-FLT_MIN, 140))) {
             for (int i = 0; i < static_cast<int>(state.days.size()); ++i) {
                 const Day& day = state.days[static_cast<size_t>(i)];
@@ -290,7 +294,7 @@ int64_t drawBrowser(App& app, float height) {
         }
         const Day& day = state.days[static_cast<size_t>(state.day)];
 
-        ImGui::TextDisabled("Hour");
+        ImGui::TextDisabled("%s", i18n::tr("Hour"));
         if (ImGui::BeginListBox("##sd-hours", ImVec2(-FLT_MIN, 140))) {
             for (int i = 0; i < static_cast<int>(day.hours.size()); ++i) {
                 const Hour& hour = day.hours[static_cast<size_t>(i)];
@@ -310,7 +314,7 @@ int64_t drawBrowser(App& app, float height) {
         }
         const Hour& hour = day.hours[static_cast<size_t>(state.hour)];
 
-        ImGui::TextDisabled("Clip");
+        ImGui::TextDisabled("%s", i18n::tr("Clip"));
         if (ImGui::BeginListBox("##sd-clips", ImVec2(-FLT_MIN, -FLT_MIN))) {
             LocalClock clock;
             bool openMenu = false;
@@ -321,7 +325,7 @@ int64_t drawBrowser(App& app, float height) {
                 // was actually asked for.
                 const bool playing = status.position >= clip.start && status.position < clip.end();
                 const bool marked = state.selected.contains(clip.start);
-                const char* mark = clip.event ? "  event" : "";
+                const char* mark = clip.event ? i18n::tr("  event") : "";
                 const std::string label =
                     std::format("{}  {}s{}##{}", formatLocal(clock.toLocal(clip.start), "minute"),
                                 clip.duration, mark, clip.start);
@@ -394,8 +398,8 @@ int64_t drawBrowser(App& app, float height) {
             if (ImGui::BeginPopup("##sd-clip-menu")) {
                 const size_t count = state.selected.size();
                 const std::string item =
-                    count <= 1 ? std::string("Save clip")
-                               : std::format("Save {} clips", count);
+                    count <= 1 ? std::string(i18n::tr("Save clip"))
+                               : i18n::trFmt("Save {} clips", count);
                 if (ImGui::MenuItem(item.c_str(), nullptr, false, count > 0)) {
                     std::vector<SdClip> clips;
                     clips.reserve(count);
@@ -590,8 +594,9 @@ void drawSeekBar(App& app) {
             revealInstant(state, position);
         }
         ImGui::SetItemTooltip(
-            "The camera plays from the start of the clip covering this moment. "
-            "Left and Right skip a clip.");
+            "%s",
+            i18n::tr("The camera plays from the start of the clip covering this moment. "
+                     "Left and Right skip a clip."));
         ImGui::EndDisabled();
     }
     ImGui::EndChild();
@@ -616,13 +621,14 @@ void drawPicture(App& app, float height) {
         bool zoomActive = false;
 
         if (view == nullptr) {
-            const char* note = "Waiting for the camera";
+            const char* note = i18n::tr("Waiting for the camera");
             if (!status.error.empty()) {
                 note = status.error.c_str();
             } else if (status.filePlayback && status.state == SdState::Playing) {
-                note = status.message.empty() ? "Fetching the recording" : status.message.c_str();
+                note = status.message.empty() ? i18n::tr("Fetching the recording")
+                                              : status.message.c_str();
             } else if (status.filePlayback) {
-                note = "Pick a clip to play this lens";
+                note = i18n::tr("Pick a clip to play this lens");
             }
             ui::centeredNote(note, area.x, area.y);
         } else {

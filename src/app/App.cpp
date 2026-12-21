@@ -22,6 +22,7 @@
 #include <unordered_map>
 
 #include "app/Frameless.h"
+#include "app/I18n.h"
 #include "app/Log.h"
 #include "app/Resources.h"
 #include "app/SingleInstance.h"
@@ -53,9 +54,69 @@ constexpr double kMinVisibleFraction = 0.5;
 
 std::vector<WindowsFontOption> windowsFontFiles(std::string& error);
 
+constexpr float kProggyCleanSize = 13.0f;
+
+std::filesystem::path executableDirectory() {
+    std::wstring module(32768, L'\0');
+    const DWORD length =
+        ::GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    if (length > 0 && length < module.size()) {
+        module.resize(length);
+        return std::filesystem::path(module).parent_path();
+    }
+    return std::filesystem::current_path();
+}
+
+void mergeChineseFallbackFont(ImFontAtlas* atlas, float fontSize,
+                              const std::filesystem::path& primaryFontPath = {}) {
+    if (atlas == nullptr) {
+        return;
+    }
+
+    wchar_t windowsDirectory[MAX_PATH]{};
+    const UINT length = ::GetWindowsDirectoryW(windowsDirectory, ARRAYSIZE(windowsDirectory));
+    if (length == 0 || length >= ARRAYSIZE(windowsDirectory)) {
+        return;
+    }
+
+    const std::filesystem::path fontsDir = std::filesystem::path(windowsDirectory) / L"Fonts";
+    constexpr std::array<const wchar_t*, 5> kChineseFallbackFonts = {
+        L"msyh.ttc",
+        L"msyh.ttf",
+        L"simhei.ttf",
+        L"Deng.ttf",
+        L"simsun.ttc",
+    };
+
+    for (const wchar_t* fileName : kChineseFallbackFonts) {
+        const std::filesystem::path candidate = fontsDir / fileName;
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(candidate, ec)) {
+            continue;
+        }
+        if (!primaryFontPath.empty() &&
+            _wcsicmp(primaryFontPath.filename().c_str(), fileName) == 0) {
+            return;
+        }
+
+        const std::u8string encoded = candidate.u8string();
+        const std::string utf8Path(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+        ImFontConfig mergeConfig;
+        mergeConfig.MergeMode = true;
+        mergeConfig.FontNo = 0;
+        if (atlas->AddFontFromFileTTF(utf8Path.c_str(), fontSize, &mergeConfig) != nullptr) {
+            return;
+        }
+    }
+}
+
 ImFont* addConfiguredFont(ImFontAtlas* atlas, const AppConfig& config, std::string& error) {
     if (config.uiFont == UiFont::ProggyClean) {
-        return atlas->AddFontDefaultBitmap();
+        ImFont* font = atlas->AddFontDefaultBitmap();
+        if (font != nullptr) {
+            mergeChineseFallbackFont(atlas, kProggyCleanSize);
+        }
+        return font;
     }
 
     std::filesystem::path fontPath;
@@ -63,14 +124,7 @@ ImFont* addConfiguredFont(ImFontAtlas* atlas, const AppConfig& config, std::stri
     if (config.uiFont == UiFont::ProggyVector) {
         fontLabel = "ProggyVector";
         const char* fontFileName = "ProggyVector-Regular.ttf";
-        fontPath = std::filesystem::current_path() / fontFileName;
-        std::string modulePath(MAX_PATH, '\0');
-        const DWORD modulePathLength =
-            ::GetModuleFileNameA(nullptr, modulePath.data(), static_cast<DWORD>(modulePath.size()));
-        if (modulePathLength > 0 && modulePathLength < modulePath.size()) {
-            modulePath.resize(modulePathLength);
-            fontPath = std::filesystem::path(modulePath).parent_path() / fontFileName;
-        }
+        fontPath = executableDirectory() / fontFileName;
     } else {
         fontLabel = config.uiFontName;
         const std::vector<WindowsFontOption> fonts = windowsFontFiles(error);
@@ -95,16 +149,24 @@ ImFont* addConfiguredFont(ImFontAtlas* atlas, const AppConfig& config, std::stri
                 std::filesystem::path fontFileName(std::u8string(
                     reinterpret_cast<const char8_t*>(value.data()), value.size()));
                 fontFileName = fontFileName.filename();
+                const std::filesystem::path fontsDir =
+                    std::filesystem::path(windowsDirectory) / "Fonts";
                 if (fontFileName.extension().empty()) {
-                    fontFileName += ".ttf";
+                    std::error_code ec;
+                    const std::filesystem::path ttfPath =
+                        fontsDir / (fontFileName.wstring() + L".ttf");
+                    const std::filesystem::path ttcPath =
+                        fontsDir / (fontFileName.wstring() + L".ttc");
+                    fontPath = std::filesystem::is_regular_file(ttcPath, ec) ? ttcPath : ttfPath;
+                } else {
+                    fontPath = fontsDir / fontFileName;
                 }
-                fontPath = std::filesystem::path(windowsDirectory) / "Fonts" / fontFileName;
             }
         }
     }
 
     if (fontPath.empty()) {
-        error = "could not locate the Windows Fonts directory";
+        error = i18n::tr("could not locate the Windows Fonts directory");
         return nullptr;
     }
 
@@ -113,12 +175,12 @@ ImFont* addConfiguredFont(ImFontAtlas* atlas, const AppConfig& config, std::stri
                                    encodedPath.size());
     ImFont* font = atlas->AddFontFromFileTTF(fontPathUtf8.c_str(), config.uiFontSize);
     if (!font) {
-        error = std::format("could not load {} UI font from {}", fontLabel, fontPathUtf8);
+        error = i18n::trFmt("could not load {} UI font from {}", fontLabel, fontPathUtf8);
+    } else {
+        mergeChineseFallbackFont(atlas, config.uiFontSize, fontPath);
     }
     return font;
 }
-
-constexpr float kProggyCleanSize = 13.0f;
 
 std::string utf8FromWide(std::wstring_view value) {
     if (value.empty()) {
@@ -242,7 +304,8 @@ std::vector<WindowsFontOption> windowsFontFiles(std::string& error) {
                     fontPath = std::filesystem::path(windowsDirectory) / L"Fonts" / fontPath;
                 }
             }
-            if (_wcsicmp(fontPath.extension().c_str(), L".ttf") != 0) {
+            if (_wcsicmp(fontPath.extension().c_str(), L".ttf") != 0 &&
+                _wcsicmp(fontPath.extension().c_str(), L".ttc") != 0) {
                 continue;
             }
 
@@ -638,20 +701,23 @@ bool App::createWindow(HINSTANCE instance, int showCommand, std::string& error) 
         loadAppIcon(instance, ::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON));
 
     if (::RegisterClassExW(&wc) == 0) {
-        error = "Could not register the window class.";
+        error = i18n::tr("Could not register the window class.");
         return false;
     }
 
-    window_ = ::CreateWindowExW(0, kWindowClass, kWindowTitle, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    const std::wstring windowTitle = encoding::utf8ToWide(i18n::tr("Xiaomi Camera Viewer"));
+    window_ = ::CreateWindowExW(0, kWindowClass,
+                                windowTitle.empty() ? kWindowTitle : windowTitle.c_str(),
+                                WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                                 CW_USEDEFAULT, kDefaultWidth, kDefaultHeight, nullptr, nullptr,
                                 instance, this);
     if (window_ == nullptr) {
-        error = "Could not create the application window.";
+        error = i18n::tr("Could not create the application window.");
         return false;
     }
 
     if (!frameless::setAlwaysOnTop(window_, config_.alwaysOnTop)) {
-        error = std::format("Could not apply Always on top (Windows error {}).", ::GetLastError());
+        error = i18n::trFmt("Could not apply Always on top (Windows error {}).", ::GetLastError());
         ::DestroyWindow(window_);
         window_ = nullptr;
         return false;
@@ -757,7 +823,7 @@ void App::setAlwaysOnTop(bool value) {
 
     std::string error;
     if (!frameless::setAlwaysOnTop(window_, value)) {
-        error = std::format("Could not change Always on top (Windows error {}).", ::GetLastError());
+        error = i18n::trFmt("Could not change Always on top (Windows error {}).", ::GetLastError());
     } else {
         const bool previous = config_.alwaysOnTop;
         config_.alwaysOnTop = value;
@@ -765,15 +831,16 @@ void App::setAlwaysOnTop(bool value) {
             return;
         }
         config_.alwaysOnTop = previous;
-        error = "Could not save Always on top. See the application log for details.";
+        error = i18n::tr("Could not save Always on top. See the application log for details.");
         if (!frameless::setAlwaysOnTop(window_, previous)) {
-            error +=
-                std::format(" Could not restore Always on top (Windows error {}).", ::GetLastError());
+            error += " " + i18n::trFmt("Could not restore Always on top (Windows error {}).",
+                                       ::GetLastError());
         }
     }
 
     XV_ERROR("{}", error);
-    ::MessageBoxA(window_, error.c_str(), "Always on top", MB_OK | MB_ICONERROR);
+    ::MessageBoxW(window_, encoding::utf8ToWide(error).c_str(),
+                  encoding::utf8ToWide(i18n::tr("Always on top")).c_str(), MB_OK | MB_ICONERROR);
 }
 
 // Fullscreen is a plain, unzoomed window sized to the exact monitor bounds
@@ -930,6 +997,9 @@ void App::applyPendingUiFont() {
         if (!font) {
             XV_WARN("{}; using the embedded fallback font", error);
             font = io.Fonts->AddFontDefaultVector();
+            if (font) {
+                mergeChineseFallbackFont(io.Fonts, config_.uiFontSize);
+            }
         }
         if (font) {
             runtimeFonts_.push_back({config_.uiFont, config_.uiFontName, font});
@@ -971,6 +1041,8 @@ int App::run(HINSTANCE instance, int showCommand) {
 
     config_ = AppConfig::load();
     log::init(AppConfig::logPath());
+    i18n::initialize(executableDirectory(), AppConfig::directory());
+    i18n::setLanguage(config_.language);
     XV_INFO("Xiaomi Camera Viewer {} starting", XV_VERSION);
 
     if (!onlyInstance.error().empty()) {
@@ -979,21 +1051,25 @@ int App::run(HINSTANCE instance, int showCommand) {
     }
 
     std::string error;
+    const std::wstring appTitle = encoding::utf8ToWide(i18n::tr("Xiaomi Camera Viewer"));
 
     if (!createWindow(instance, showCommand, error)) {
-        ::MessageBoxA(nullptr, error.c_str(), "Xiaomi Camera Viewer", MB_ICONERROR | MB_OK);
+        ::MessageBoxW(nullptr, encoding::utf8ToWide(error).c_str(), appTitle.c_str(),
+                      MB_ICONERROR | MB_OK);
         return 1;
     }
 
     if (!gpu_.initialize(window_, error)) {
         XV_ERROR("{}", error);
-        ::MessageBoxA(window_, error.c_str(), "Xiaomi Camera Viewer", MB_ICONERROR | MB_OK);
+        ::MessageBoxW(window_, encoding::utf8ToWide(error).c_str(), appTitle.c_str(),
+                      MB_ICONERROR | MB_OK);
         return 1;
     }
 
     if (!setupImGui()) {
-        ::MessageBoxA(window_, "Could not initialise the user interface.", "Xiaomi Camera Viewer",
-                      MB_ICONERROR | MB_OK);
+        ::MessageBoxW(window_,
+                      encoding::utf8ToWide(i18n::tr("Could not initialise the user interface.")).c_str(),
+                      appTitle.c_str(), MB_ICONERROR | MB_OK);
         return 1;
     }
 
@@ -1109,7 +1185,7 @@ void App::frame() {
 
     if (showLogWindow_) {
         ImGui::SetNextWindowSize(ImVec2(900, 460), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Log", &showLogWindow_)) {
+        if (ImGui::Begin(i18n::trId("Log", "Log").c_str(), &showLogWindow_)) {
             const auto entries = log::recent();
             if (ImGui::BeginChild("##logscroll", ImVec2(0, 0), ImGuiChildFlags_None,
                                   ImGuiWindowFlags_HorizontalScrollbar)) {
@@ -1206,50 +1282,50 @@ void App::drawMenuBar() {
         return;
     }
 
-    if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Open recording...", "Ctrl+O")) {
+    if (ImGui::BeginMenu(i18n::trId("File", "menu-file").c_str())) {
+        if (ImGui::MenuItem(i18n::tr("Open recording..."), "Ctrl+O")) {
             openRecordingDialog();
         }
-        if (ImGui::MenuItem("Configuration...")) {
+        if (ImGui::MenuItem(i18n::tr("Configuration..."))) {
             openConfigurationDialog();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Save configuration", "Ctrl+S")) {
+        if (ImGui::MenuItem(i18n::tr("Save configuration"), "Ctrl+S")) {
             config_.save();
         }
-        if (ImGui::MenuItem("Open configuration folder")) {
+        if (ImGui::MenuItem(i18n::tr("Open configuration folder"))) {
             ::ShellExecuteW(nullptr, L"open", AppConfig::directory().c_str(), nullptr, nullptr,
                             SW_SHOWNORMAL);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Exit", "Alt+F4")) {
+        if (ImGui::MenuItem(i18n::tr("Exit"), "Alt+F4")) {
             running_ = false;
         }
         ImGui::EndMenu();
     }
 
-    if (ImGui::BeginMenu("View")) {
+    if (ImGui::BeginMenu(i18n::trId("View", "menu-view").c_str())) {
         if (signedIn_) {
-            if (ImGui::MenuItem("Live grid", nullptr, screen_ == Screen::Grid)) {
+            if (ImGui::MenuItem(i18n::tr("Live grid"), nullptr, screen_ == Screen::Grid)) {
                 leavePlayerScreens();
                 screen_ = Screen::Grid;
             }
-            if (ImGui::MenuItem("Cameras", nullptr, screen_ == Screen::Cameras)) {
+            if (ImGui::MenuItem(i18n::tr("Cameras"), nullptr, screen_ == Screen::Cameras)) {
                 leavePlayerScreens();
                 screen_ = Screen::Cameras;
             }
-            if (ImGui::MenuItem("Settings", nullptr, screen_ == Screen::Settings)) {
+            if (ImGui::MenuItem(i18n::tr("Settings"), nullptr, screen_ == Screen::Settings)) {
                 leavePlayerScreens();
                 screen_ = Screen::Settings;
             }
-            if (ImGui::MenuItem("Playback", nullptr, screen_ == Screen::Playback,
+            if (ImGui::MenuItem(i18n::tr("Playback"), nullptr, screen_ == Screen::Playback,
                                 playback_.status().open || !playbackError_.empty())) {
                 leavePlayerScreens();
                 screen_ = Screen::Playback;
             }
 
             ImGui::Separator();
-            if (ImGui::MenuItem("Camera controls", "C", showCameraControls())) {
+            if (ImGui::MenuItem(i18n::tr("Camera controls"), "C", showCameraControls())) {
                 setShowCameraControls(!showCameraControls());
             }
 
@@ -1257,7 +1333,8 @@ void App::drawMenuBar() {
             // to a camera rather than to the app. A dual-lens CW500 is two live
             // tiles over one card, and each lens has its own catalogue on it,
             // so both are listed and each plays its own picture.
-            if (ImGui::BeginMenu("Camera SD card", !config_.cameras.empty())) {
+            if (ImGui::BeginMenu(i18n::trId("Camera SD card", "menu-sd").c_str(),
+                                 !config_.cameras.empty())) {
                 for (size_t i = 0; i < config_.cameras.size(); ++i) {
                     const CameraConfig& camera = config_.cameras[i];
                     const bool supported = sdPlaybackSupported(camera);
@@ -1266,9 +1343,10 @@ void App::drawMenuBar() {
                     }
                     if (!supported) {
                         ImGui::SetItemTooltip(
-                            "This model's card has not been worked out yet. Only the "
-                            "CW400, C400, C301, C701, CW500 and global CW300 answer the requests "
-                            "this build sends.");
+                            "%s",
+                            i18n::tr("This model's card has not been worked out yet. Only the "
+                                     "CW400, C400, C301, C701, CW500 and global CW300 answer the "
+                                     "requests this build sends."));
                     }
                 }
                 ImGui::EndMenu();
@@ -1276,14 +1354,14 @@ void App::drawMenuBar() {
 
             ImGui::Separator();
         }
-        if (ImGui::MenuItem("Always on top", nullptr, config_.alwaysOnTop)) {
+        if (ImGui::MenuItem(i18n::tr("Always on top"), nullptr, config_.alwaysOnTop)) {
             setAlwaysOnTop(!config_.alwaysOnTop);
         }
         if (signedIn_) {
-            if (ImGui::MenuItem("Fullscreen", "F11", fullscreen_)) {
+            if (ImGui::MenuItem(i18n::tr("Fullscreen"), "F11", fullscreen_)) {
                 setFullscreen(!fullscreen_);
             }
-            ImGui::MenuItem("Log", nullptr, &showLogWindow_);
+            ImGui::MenuItem(i18n::tr("Log"), nullptr, &showLogWindow_);
         }
         ImGui::EndMenu();
     }
@@ -1291,16 +1369,17 @@ void App::drawMenuBar() {
     if (signedIn_) {
         // Neither player screen has live streams to act on: both stopped them to
         // get the camera to themselves.
-        if (ImGui::BeginMenu("Streams",
+        if (ImGui::BeginMenu(i18n::trId("Streams", "menu-streams").c_str(),
                              screen_ != Screen::Playback && screen_ != Screen::SdCard)) {
             // "Restart", because it rebuilds the tiles from the camera list and
             // reconnects whatever is already running along with whatever is not.
-            if (ImGui::MenuItem("Restart all")) {
+            if (ImGui::MenuItem(i18n::tr("Restart all"))) {
                 startStreams();
             }
-            ImGui::SetItemTooltip("Reconnect every enabled camera and pick up any "
-                                  "changes to the camera list.");
-            if (ImGui::MenuItem("Stop all")) {
+            ImGui::SetItemTooltip("%s",
+                                  i18n::tr("Reconnect every enabled camera and pick up any "
+                                           "changes to the camera list."));
+            if (ImGui::MenuItem(i18n::tr("Stop all"))) {
                 stopStreams();
             }
 
@@ -1308,15 +1387,17 @@ void App::drawMenuBar() {
 
             const GlobalRecorder::Status global = globalRecorder_.status();
             const bool globalBusy = globalRecorder_.active();
-            if (ImGui::MenuItem(globalBusy ? "Stop global recording" : "Record all live cameras",
-                                "Shift+R", false,
-                                globalBusy || globalRecordingAvailable())) {
+            if (ImGui::MenuItem(
+                    i18n::tr(globalBusy ? "Stop global recording" : "Record all live cameras"),
+                    "Shift+R", false, globalBusy || globalRecordingAvailable())) {
                 toggleGlobalRecording();
             }
-            ImGui::SetItemTooltip("Writes one video track per currently live view and one audio "
-                                  "track per physical camera into a single Matroska file.");
+            ImGui::SetItemTooltip("%s",
+                                  i18n::tr("Writes one video track per currently live view and one "
+                                           "audio track per physical camera into a single Matroska file."));
             if (global.state == GlobalRecorder::State::Error) {
-                ImGui::TextColored(theme::kFailed, "Global recording: %s", global.error.c_str());
+                ImGui::TextColored(theme::kFailed, "%s",
+                                   i18n::trFmt("Global recording: {}", global.error).c_str());
             }
 
             ImGui::Separator();
@@ -1326,82 +1407,84 @@ void App::drawMenuBar() {
                                         : nullptr;
             const bool busy = focused != nullptr && recording(*focused);
 
-            if (ImGui::MenuItem(busy ? "Stop recording" : "Record selected camera", "R",
+            if (ImGui::MenuItem(i18n::tr(busy ? "Stop recording" : "Record selected camera"), "R",
                                 false, focused != nullptr)) {
                 toggleRecording(*focused);
             }
-            ImGui::SetItemTooltip("Writes the camera's own stream to a Matroska file without "
-                                  "re-encoding it, audio included.");
-            if (ImGui::MenuItem("Open recordings folder")) {
+            ImGui::SetItemTooltip("%s",
+                                  i18n::tr("Writes the camera's own stream to a Matroska file "
+                                           "without re-encoding it, audio included."));
+            if (ImGui::MenuItem(i18n::tr("Open recordings folder"))) {
                 openRecordingsFolder();
             }
 
             ImGui::Separator();
 
             const bool audible = focused != nullptr && listening(*focused);
-            if (ImGui::MenuItem(audible ? "Mute" : "Listen to selected camera", "A", false,
-                                focused != nullptr)) {
+            if (ImGui::MenuItem(i18n::tr(audible ? "Mute" : "Listen to selected camera"), "A",
+                                false, focused != nullptr)) {
                 toggleListening(*focused);
             }
-            ImGui::SetItemTooltip("Only one camera is audible at a time.");
+            ImGui::SetItemTooltip("%s", i18n::tr("Only one camera is audible at a time."));
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("Account")) {
-            ImGui::TextDisabled("Signed in as %s", config_.account.userId.c_str());
+        if (ImGui::BeginMenu(i18n::trId("Account", "menu-account").c_str())) {
+            ImGui::TextDisabled("%s", i18n::trFmt("Signed in as {}", config_.account.userId).c_str());
             ImGui::Separator();
-            if (ImGui::MenuItem("Sign out")) {
+            if (ImGui::MenuItem(i18n::tr("Sign out"))) {
                 signOut();
             }
             ImGui::EndMenu();
         }
     } else {
-        if (ImGui::BeginMenu("View")) {
-            ImGui::MenuItem("Log", nullptr, &showLogWindow_);
+        if (ImGui::BeginMenu(i18n::trId("View", "menu-view-loggedout").c_str())) {
+            ImGui::MenuItem(i18n::tr("Log"), nullptr, &showLogWindow_);
             ImGui::EndMenu();
         }
     }
 
-    if (ImGui::BeginMenu("Help")) {
-        if (ImGui::MenuItem("Contents", "F1")) {
+    if (ImGui::BeginMenu(i18n::trId("Help", "menu-help").c_str())) {
+        if (ImGui::MenuItem(i18n::tr("Contents"), "F1")) {
             showHelpWindow_ = true;
             helpTab_ = nullptr;
         }
-        if (ImGui::MenuItem("Keyboard and mouse")) {
+        if (ImGui::MenuItem(i18n::tr("Keyboard and mouse"))) {
             showHelpWindow_ = true;
             helpTab_ = kHelpTabControls;
         }
-        if (ImGui::MenuItem("Troubleshooting")) {
+        if (ImGui::MenuItem(i18n::tr("Troubleshooting"))) {
             showHelpWindow_ = true;
             helpTab_ = kHelpTabTrouble;
         }
-        if (ImGui::MenuItem("Camera diagnostics...", nullptr, false, signedIn_)) {
+        if (ImGui::MenuItem(i18n::tr("Camera diagnostics..."), nullptr, false, signedIn_)) {
             openCameraDiagnostics();
         }
         if (!signedIn_) {
-            ImGui::SetItemTooltip("Sign in to select a camera from your Xiaomi account.");
+            ImGui::SetItemTooltip("%s",
+                                  i18n::tr("Sign in to select a camera from your Xiaomi account."));
         }
         ImGui::Separator();
         ImGui::BeginDisabled(programUpdate_.busy() &&
                              programUpdate_.status().state != ProgramUpdate::State::Available);
-        if (ImGui::MenuItem("Check for updates...")) {
+        if (ImGui::MenuItem(i18n::tr("Check for updates..."))) {
             checkForProgramUpdate();
         }
         ImGui::EndDisabled();
         ImGui::Separator();
-        if (ImGui::MenuItem("About")) {
+        if (ImGui::MenuItem(i18n::tr("About"))) {
             showHelpWindow_ = true;
             helpTab_ = kHelpTabAbout;
         }
         ImGui::Separator();
-        ImGui::TextDisabled("Xiaomi Camera Viewer %s", XV_VERSION);
-        ImGui::TextDisabled("Bridge %s", Bridge::instance().version().c_str());
+        ImGui::TextDisabled("%s %s", i18n::tr("Xiaomi Camera Viewer"), XV_VERSION);
+        ImGui::TextDisabled("%s %s", i18n::tr("Bridge"), Bridge::instance().version().c_str());
         ImGui::EndMenu();
     }
 
     if (programUpdate_.status().state == ProgramUpdate::State::Available) {
         ImGui::SameLine();
-        const auto label = std::format("Update available ({})",
+        const auto label = i18n::trFmt("Update available ({})",
                                        programUpdate_.status().version);
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(theme::kAccent.x * 0.7f,
                                                        theme::kAccent.y * 0.7f,
@@ -1426,13 +1509,13 @@ void App::drawMenuBar() {
                 ++live;
             }
         }
-        std::string summary = std::format("{} of {} live", live, streams_.size());
+        std::string summary = i18n::trFmt("{} of {} live", live, streams_.size());
         const GlobalRecorder::Status global = globalRecorder_.status();
         if (global.state == GlobalRecorder::State::Preparing) {
-            summary += std::format("  |  preparing {}/{}", global.prepared, global.participants);
+            summary += i18n::trFmt("  |  preparing {}/{}", global.prepared, global.participants);
         } else if (global.state == GlobalRecorder::State::Recording) {
             const int64_t seconds = global.durationMs / 1000;
-            summary += std::format("  |  ALL REC {}:{:02}", seconds / 60, seconds % 60);
+            summary += i18n::trFmt("  |  ALL REC {}:{:02}", seconds / 60, seconds % 60);
         }
         const float width = ImGui::CalcTextSize(summary.c_str()).x;
         ImGui::SameLine(ImGui::GetWindowWidth() - captionWidth - width - 16.0f);
@@ -1497,11 +1580,11 @@ void App::pumpTasks() {
     programUpdate_.poll();
     if (programUpdate_.status().state == ProgramUpdate::State::Ready) {
         if (cameraDiagnostics_.busy()) {
-            programUpdate_.fail("Finish or cancel camera diagnostics before updating the program.");
+            programUpdate_.fail(i18n::tr("Finish or cancel camera diagnostics before updating the program."));
         } else {
             rememberPlacement();
             if (!config_.save()) {
-                programUpdate_.fail("Could not save your configuration. The program update was not installed.");
+                programUpdate_.fail(i18n::tr("Could not save your configuration. The program update was not installed."));
             } else if (programUpdate_.install()) {
                 running_ = false;
             }
@@ -1549,7 +1632,7 @@ void App::pumpTasks() {
             }
         } else {
             XV_WARN("saved session could not be restored: {}", responseError(*result));
-            login_.error = "Your saved sign-in has expired. Please sign in again.";
+            login_.error = i18n::tr("Your saved sign-in has expired. Please sign in again.");
             if (!playbackSuspendedLive_) {
                 screen_ = Screen::Login;
             }
@@ -1622,7 +1705,7 @@ void App::restoreSession() {
     }
 
     login_.busy = true;
-    login_.status = "Restoring your saved sign-in";
+    login_.status = i18n::tr("Restoring your saved sign-in");
 
     const AccountConfig account = config_.account;
     restoreTask_.start([account] {
@@ -1638,7 +1721,7 @@ void App::beginLogin(const std::string& username, const std::string& password,
                      const std::string& region) {
     login_.busy = true;
     login_.error.clear();
-    login_.status = "Signing in";
+    login_.status = i18n::tr("Signing in");
     login_.needCaptcha = false;
     login_.needVerify = false;
     config_.account.region = region;
@@ -1655,7 +1738,7 @@ void App::beginLogin(const std::string& username, const std::string& password,
 void App::submitCaptcha(const std::string& code) {
     login_.busy = true;
     login_.error.clear();
-    login_.status = "Checking the captcha";
+    login_.status = i18n::tr("Checking the captcha");
 
     loginTask_.start(
         [code] { return Bridge::instance().call("login.captcha", Json{{"code", code}}); });
@@ -1664,7 +1747,7 @@ void App::submitCaptcha(const std::string& code) {
 void App::submitVerify(const std::string& ticket) {
     login_.busy = true;
     login_.error.clear();
-    login_.status = "Checking the verification code";
+    login_.status = i18n::tr("Checking the verification code");
 
     loginTask_.start(
         [ticket] { return Bridge::instance().call("login.verify", Json{{"ticket", ticket}}); });
@@ -1685,7 +1768,7 @@ void App::applyLoginResult(const Json& response) {
         login_.needCaptcha = true;
         login_.needVerify = false;
         login_.captchaCode.clear();
-        login_.status = "Enter the characters shown below";
+        login_.status = i18n::tr("Enter the characters shown below");
         setCaptcha(response.value("captcha_png", std::string{}));
         return;
     }
@@ -1699,13 +1782,13 @@ void App::applyLoginResult(const Json& response) {
         const std::string email = response.value("verify_email", std::string{});
         login_.verifyTarget = !phone.empty() ? phone : email;
         login_.status = login_.verifyTarget.empty()
-                            ? "Enter the verification code Xiaomi sent you"
-                            : std::format("Enter the code sent to {}", login_.verifyTarget);
+                            ? i18n::tr("Enter the verification code Xiaomi sent you")
+                            : i18n::trFmt("Enter the code sent to {}", login_.verifyTarget);
         return;
     }
 
     if (status != "success") {
-        login_.error = "Xiaomi returned an unexpected sign-in state.";
+        login_.error = i18n::tr("Xiaomi returned an unexpected sign-in state.");
         return;
     }
 
@@ -1797,17 +1880,17 @@ void App::openCameraDiagnostics() {
 
 std::string App::diagnosticsBlockedReason(const std::string& did) const {
     if (!signedIn_) {
-        return "Sign in to choose an account camera.";
+        return i18n::tr("Sign in to choose an account camera.");
     }
     if (cameraDiagnostics_.busy()) {
-        return "A diagnostics collection is already running.";
+        return i18n::tr("A diagnostics collection is already running.");
     }
     if (screen_ == Screen::SdCard) {
-        return "Close SD playback before collecting diagnostics.";
+        return i18n::tr("Close SD playback before collecting diagnostics.");
     }
     for (const auto& stream : streams_) {
         if (stream->config.did == did && (recording(*stream) || globallyRecording(*stream))) {
-            return "Stop recording this camera before collecting diagnostics.";
+            return i18n::tr("Stop recording this camera before collecting diagnostics.");
         }
     }
     return {};
@@ -1821,7 +1904,8 @@ void App::collectCameraDiagnostics(const DiscoveredDevice& device) {
     if (std::none_of(devices_.begin(), devices_.end(), [&](const DiscoveredDevice& available) {
             return available.did == device.did;
         })) {
-        diagnosticsView_.error = "Refresh the camera list and choose a camera from this account.";
+        diagnosticsView_.error =
+            i18n::tr("Refresh the camera list and choose a camera from this account.");
         return;
     }
     CameraDiagnostics::Options options;
@@ -2228,6 +2312,8 @@ void App::openConfigurationDialog() {
     ConfigurationDialogState& state = configurationDialog_;
     state.uiScale = config_.uiScale;
     state.uiFontSize = config_.uiFontSize;
+    state.language = config_.language.empty() ? "auto" : config_.language;
+    state.languages = i18n::availableLanguages();
     state.autoUpdateCheck = config_.autoUpdateCheck;
     state.liveViewZoom = config_.liveViewZoom;
     state.fontChoice = config_.uiFont == UiFont::ProggyVector
@@ -2258,26 +2344,26 @@ void App::openConfigurationDialog() {
 bool App::applyConfigurationDialog() {
     ConfigurationDialogState& state = configurationDialog_;
     if (!std::isfinite(state.uiScale) || state.uiScale < 0.5f || state.uiScale > 2.0f) {
-        state.error = "UI scale must be between 0.5x and 2.0x.";
+        state.error = i18n::tr("UI scale must be between 0.5x and 2.0x.");
         return false;
     }
     if (!std::isfinite(state.uiFontSize) || state.uiFontSize < 6.0f ||
         state.uiFontSize > 48.0f) {
-        state.error = "Font size must be between 6 and 48 px.";
+        state.error = i18n::tr("Font size must be between 6 and 48 px.");
         return false;
     }
     if (!std::isfinite(state.liveViewZoom) || state.liveViewZoom < 1.0f) {
-        state.error = "Live view zoom must be at least 1.0x.";
+        state.error = i18n::tr("Live view zoom must be at least 1.0x.");
         return false;
     }
     if (state.fontChoice < 0 || state.fontChoice > 2) {
-        state.error = "Choose a valid UI font.";
+        state.error = i18n::tr("Choose a valid UI font.");
         return false;
     }
 
     const std::string windowsFontName(state.uiFontName.data());
     if (state.fontChoice == 2 && windowsFontName.empty()) {
-        state.error = "Enter a Windows font file name.";
+        state.error = i18n::tr("Enter a Windows font file name.");
         return false;
     }
 
@@ -2287,6 +2373,7 @@ bool App::applyConfigurationDialog() {
     const bool previousAutoUpdateCheck = config_.autoUpdateCheck;
     const UiFont previousFont = config_.uiFont;
     const std::string previousFontName = config_.uiFontName;
+    const std::string previousLanguage = config_.language;
     const std::string previousRecordingsDir = config_.recordingsDir;
     const UiFont selectedFont = state.fontChoice == 0
                                     ? UiFont::ProggyVector
@@ -2301,6 +2388,7 @@ bool App::applyConfigurationDialog() {
 
     config_.uiScale = state.uiScale;
     config_.uiFontSize = state.uiFontSize;
+    config_.language = state.language.empty() ? "auto" : state.language;
     config_.autoUpdateCheck = state.autoUpdateCheck;
     config_.liveViewZoom = state.liveViewZoom;
     config_.recordingsDir = state.recordingsDir.data();
@@ -2310,15 +2398,25 @@ bool App::applyConfigurationDialog() {
     if (!config_.save()) {
         config_.uiScale = previousScale;
         config_.uiFontSize = previousFontSize;
+        config_.language = previousLanguage;
         config_.autoUpdateCheck = previousAutoUpdateCheck;
         config_.liveViewZoom = previousZoom;
         config_.uiFont = previousFont;
         config_.uiFontName = previousFontName;
         config_.recordingsDir = previousRecordingsDir;
-        state.error = "Could not save the configuration. See the application log for details.";
+        state.error = i18n::tr("Could not save the configuration. See the application log for details.");
         return false;
     }
 
+    if (config_.language != previousLanguage) {
+        i18n::setLanguage(config_.language);
+        if (window_ != nullptr) {
+            const std::wstring title = encoding::utf8ToWide(i18n::tr("Xiaomi Camera Viewer"));
+            if (!title.empty()) {
+                ::SetWindowTextW(window_, title.c_str());
+            }
+        }
+    }
     applyUiScale();
     pendingUiFontReload_ = fontChanged;
     state.error.clear();
@@ -2342,7 +2440,8 @@ void App::openRecordingDialog() {
     if (!selected) {
         if (!error.empty()) {
             XV_ERROR("recording picker failed: {}", error);
-            ::MessageBoxA(window_, error.c_str(), "Could not open recording",
+            ::MessageBoxW(window_, encoding::utf8ToWide(error).c_str(),
+                          encoding::utf8ToWide(i18n::tr("Could not open recording")).c_str(),
                           MB_OK | MB_ICONERROR);
         }
         return;
@@ -2353,10 +2452,14 @@ void App::openRecordingDialog() {
         recordingActive = recordingActive || (stream->worker && stream->worker->recordingRequested());
     }
     if (recordingActive &&
-        ::MessageBoxW(window_,
-                      L"Opening a recording stops the current recording and disconnects the live "
-                      L"streams. Continue?",
-                      L"Open recording", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        ::MessageBoxW(
+            window_,
+            encoding::utf8ToWide(i18n::tr(
+                "Opening a recording stops the current recording and disconnects the live "
+                "streams. Continue?"))
+                .c_str(),
+            encoding::utf8ToWide(i18n::tr("Open recording")).c_str(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
         return;
     }
 
@@ -2426,11 +2529,14 @@ void App::openSdPlayback(size_t cameraIndex) {
     }
 
     if (globalRecorder_.active()) {
-        const int answer = ::MessageBoxA(
+        const int answer = ::MessageBoxW(
             window_,
-            "A recording is in progress. Opening a camera's card stops every live "
-            "stream, which ends it. Continue?",
-            "Recording in progress", MB_OKCANCEL | MB_ICONWARNING);
+            encoding::utf8ToWide(i18n::tr(
+                "A recording is in progress. Opening a camera's card stops every live "
+                "stream, which ends it. Continue?"))
+                .c_str(),
+            encoding::utf8ToWide(i18n::tr("Recording in progress")).c_str(),
+            MB_OKCANCEL | MB_ICONWARNING);
         if (answer != IDOK) {
             return;
         }
@@ -2491,7 +2597,7 @@ void App::loadSettingsFor(CameraStream& stream) {
             std::make_unique<MiotClient>(config_.account, stream.config.did, stream.config.model);
     }
 
-    stream.miotBusyLabel = "Reading settings";
+    stream.miotBusyLabel = i18n::tr("Reading settings");
     MiotClient* client = stream.miot.get();
     stream.miotTask.start([client]() -> std::string {
         std::string error;
@@ -2504,7 +2610,7 @@ void App::writeSetting(CameraStream& stream, const MiotProperty& property, const
         return;
     }
 
-    stream.miotBusyLabel = std::format("Applying {}", property.label);
+    stream.miotBusyLabel = i18n::trFmt("Applying {}", i18n::tr(property.label));
 
     MiotClient* client = stream.miot.get();
     const MiotProperty target = property;
@@ -2519,7 +2625,7 @@ void App::invokeAction(CameraStream& stream, const MiotAction& action) {
         return;
     }
 
-    stream.miotBusyLabel = std::format("Running {}", action.label);
+    stream.miotBusyLabel = i18n::trFmt("Running {}", i18n::tr(action.label));
     stream.miotRefreshQueued = true;
 
     MiotClient* client = stream.miot.get();

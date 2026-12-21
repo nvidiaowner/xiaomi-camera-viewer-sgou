@@ -152,6 +152,7 @@ add_executable(XiaomiViewer WIN32
     src/app/App.cpp
     src/app/CameraDiagnostics.cpp
     src/app/Frameless.cpp
+    src/app/I18n.cpp
     src/app/Log.cpp
     src/app/ProgramUpdate.cpp
     src/app/SingleInstance.cpp
@@ -269,6 +270,8 @@ add_custom_command(TARGET XiaomiViewer POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/update-program.ps1" "$<TARGET_FILE_DIR:XiaomiViewer>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/camera-diagnostics.md" "$<TARGET_FILE_DIR:XiaomiViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/lang/i18n-zh-CN.json" "$<TARGET_FILE_DIR:XiaomiViewer>"
     COMMENT "Staging runtime dependencies next to XiaomiViewer")
 
 set(STAGE_COMMANDS
@@ -283,7 +286,9 @@ set(STAGE_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/update-program.ps1" "$<TARGET_FILE_DIR:XiaomiViewer>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/docs/camera-diagnostics.md" "$<TARGET_FILE_DIR:XiaomiViewer>")
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/camera-diagnostics.md" "$<TARGET_FILE_DIR:XiaomiViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/lang/i18n-zh-CN.json" "$<TARGET_FILE_DIR:XiaomiViewer>")
 
 foreach(dll avcodec-63 avformat-63 avutil-61 swresample-7)
     list(APPEND STAGE_COMMANDS
@@ -298,6 +303,7 @@ add_custom_target(stage_runtime ALL
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/collect-camera-diagnostics.ps1"
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/update-program.ps1"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/camera-diagnostics.md"
+        "${CMAKE_CURRENT_SOURCE_DIR}/lang/i18n-zh-CN.json"
     COMMENT "Staging runtime dependencies")
 
 add_dependencies(stage_runtime XiaomiViewer)
@@ -419,6 +425,21 @@ if(BUILD_TESTING)
         target_compile_options(always_on_top_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
     endif()
     add_test(NAME always_on_top COMMAND always_on_top_tests)
+
+    add_executable(i18n_tests
+        tests/I18nTests.cpp
+        src/app/I18n.cpp
+        src/app/Log.cpp)
+    target_include_directories(i18n_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(i18n_tests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(i18n_tests PRIVATE nlohmann_json)
+    if(MSVC)
+        target_compile_options(i18n_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME i18n COMMAND i18n_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/lang")
 
     add_executable(miot_model_tests
         tests/MiotModelTests.cpp

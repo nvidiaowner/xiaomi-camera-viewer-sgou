@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "app/App.h"
+#include "app/I18n.h"
 #include "app/Theme.h"
 #include "util/FileDialog.h"
 
@@ -25,7 +26,7 @@ void copyUtf8Path(const std::filesystem::path& path, ConfigurationDialogState& s
     const std::u8string encoded = path.u8string();
     const std::string value(reinterpret_cast<const char*>(encoded.data()), encoded.size());
     if (value.size() >= state.recordingsDir.size()) {
-        state.error = "The selected folder path is too long to store.";
+        state.error = i18n::tr("The selected folder path is too long to store.");
         return;
     }
     std::snprintf(state.recordingsDir.data(), state.recordingsDir.size(), "%s", value.c_str());
@@ -44,28 +45,57 @@ bool matchesFontFilter(std::string_view name, std::string_view filter) {
 
 void drawConfigurationDialog(App& app) {
     ConfigurationDialogState& state = app.configurationDialog();
+    const std::string popupTitle = i18n::trId("Configuration", "Configuration");
     if (state.openRequested) {
-        ImGui::OpenPopup("Configuration");
+        ImGui::OpenPopup(popupTitle.c_str());
         state.openRequested = false;
     }
 
-    if (!ImGui::BeginPopupModal("Configuration", &state.open,
+    if (!ImGui::BeginPopupModal(popupTitle.c_str(), &state.open,
                                 ImGuiWindowFlags_AlwaysAutoResize)) {
         return;
     }
 
-    ImGui::TextWrapped("These preferences are saved in config.json.");
+    ImGui::TextWrapped("%s", i18n::tr("These preferences are saved in config.json."));
     ImGui::Separator();
 
-    ImGui::SliderFloat("UI scale", &state.uiScale, 0.5f, 2.0f, "%.2fx");
-    ImGui::SetItemTooltip("Scales the interface relative to the monitor's Windows display scale.");
+    const auto selectedLanguage = std::find_if(
+        state.languages.begin(), state.languages.end(),
+        [&](const i18n::LanguageOption& option) { return option.code == state.language; });
+    const char* languagePreview =
+        selectedLanguage != state.languages.end()
+            ? (selectedLanguage->code == "auto" ? i18n::tr("Auto (Follow Windows)")
+                                                : selectedLanguage->displayName.c_str())
+            : state.language.c_str();
+    ImGui::SetNextItemWidth(240.0f);
+    if (ImGui::BeginCombo(i18n::tr("Language"), languagePreview)) {
+        for (const i18n::LanguageOption& option : state.languages) {
+            const char* label = option.code == "auto" ? i18n::tr("Auto (Follow Windows)")
+                                                      : option.displayName.c_str();
+            const bool selected = option.code == state.language;
+            if (ImGui::Selectable(label, selected)) {
+                state.language = option.code;
+            }
+            if (selected) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("%s",
+                          i18n::tr("Loads optional i18n-*.json language packs from the application "
+                                   "or configuration folder."));
 
-    constexpr const char* kFontChoices[] = {"ProggyVector", "ProggyClean", "Windows font"};
+    ImGui::SliderFloat(i18n::tr("UI scale"), &state.uiScale, 0.5f, 2.0f, "%.2fx");
+    ImGui::SetItemTooltip(
+        "%s", i18n::tr("Scales the interface relative to the monitor's Windows display scale."));
+
+    const char* kFontChoices[] = {"ProggyVector", "ProggyClean", i18n::tr("Windows font")};
     const char* fontLabel = state.fontChoice == 2
                                 ? kFontChoices[2]
                                 : state.fontChoice == 1 ? kFontChoices[1] : kFontChoices[0];
     ImGui::SetNextItemWidth(240.0f);
-    if (ImGui::BeginCombo("UI font", fontLabel)) {
+    if (ImGui::BeginCombo(i18n::tr("UI font"), fontLabel)) {
         for (int i = 0; i < 3; ++i) {
             ImGui::BeginDisabled(i == 2 && state.windowsFonts.empty());
             const bool selected = ImGui::Selectable(kFontChoices[i], state.fontChoice == i);
@@ -74,11 +104,18 @@ void drawConfigurationDialog(App& app) {
                 if (i == 2 && state.fontChoice != 2 &&
                     (std::string_view(state.uiFontName.data()) == "ProggyVector" ||
                      std::string_view(state.uiFontName.data()) == "ProggyClean")) {
-                    const auto preferred = std::find_if(
+                    auto preferred = std::find_if(
                         state.windowsFonts.begin(), state.windowsFonts.end(),
                         [](const WindowsFontOption& font) {
-                            return _stricmp(font.fileName.c_str(), "segoeui") == 0;
+                            return _stricmp(font.fileName.c_str(), "msyh") == 0;
                         });
+                    if (preferred == state.windowsFonts.end()) {
+                        preferred = std::find_if(
+                            state.windowsFonts.begin(), state.windowsFonts.end(),
+                            [](const WindowsFontOption& font) {
+                                return _stricmp(font.fileName.c_str(), "segoeui") == 0;
+                            });
+                    }
                     if (preferred != state.windowsFonts.end()) {
                         std::snprintf(state.uiFontName.data(), state.uiFontName.size(), "%s",
                                       preferred->fileName.c_str());
@@ -104,7 +141,7 @@ void drawConfigurationDialog(App& app) {
         ImGui::SetNextItemWidth(240.0f);
         if (ImGui::BeginCombo("##windows-font", selectedFontLabel)) {
             ImGui::SetNextItemWidth(220.0f);
-            ImGui::InputTextWithHint("##font-search", "Search fonts",
+            ImGui::InputTextWithHint("##font-search", i18n::tr("Search fonts"),
                                      state.fontSearch.data(), state.fontSearch.size());
             const std::string_view filter(state.fontSearch.data());
             for (const WindowsFontOption& font : state.windowsFonts) {
@@ -123,28 +160,32 @@ void drawConfigurationDialog(App& app) {
         if (!state.fontCatalogError.empty()) {
             ImGui::TextColored(theme::kFailed, "%s", state.fontCatalogError.c_str());
         } else if (state.windowsFonts.empty()) {
-            ImGui::TextColored(theme::kMuted, "No Windows TrueType fonts were found.");
+            ImGui::TextColored(theme::kMuted, "%s", i18n::tr("No Windows TrueType fonts were found."));
         }
     }
 
     ImGui::BeginDisabled(state.fontChoice == 1);
-    ImGui::SliderFloat("Font size", &state.uiFontSize, 6.0f, 48.0f, "%.0f px");
+    ImGui::SliderFloat(i18n::tr("Font size"), &state.uiFontSize, 6.0f, 48.0f, "%.0f px");
     ImGui::EndDisabled();
     if (state.fontChoice == 1) {
-        ImGui::TextColored(theme::kMuted, "ProggyClean uses its built-in fixed size.");
+        ImGui::TextColored(theme::kMuted, "%s",
+                           i18n::tr("ProggyClean uses its built-in fixed size."));
     }
 
-    ImGui::InputFloat("Live view zoom", &state.liveViewZoom, 0.1f, 1.0f, "%.1fx");
-    ImGui::SetItemTooltip("Magnification while holding the right mouse button; 1.0 disables it.");
+    ImGui::InputFloat(i18n::tr("Live view zoom"), &state.liveViewZoom, 0.1f, 1.0f, "%.1fx");
+    ImGui::SetItemTooltip(
+        "%s", i18n::tr("Magnification while holding the right mouse button; 1.0 disables it."));
 
-    ImGui::Checkbox("Check for updates after launch", &state.autoUpdateCheck);
-    ImGui::SetItemTooltip("Checks stable release metadata on GitHub; no package is downloaded automatically.");
+    ImGui::Checkbox(i18n::tr("Check for updates after launch"), &state.autoUpdateCheck);
+    ImGui::SetItemTooltip(
+        "%s",
+        i18n::tr("Checks stable release metadata on GitHub; no package is downloaded automatically."));
 
-    ImGui::SeparatorText("Recording folder");
+    ImGui::SeparatorText(i18n::tr("Recording folder"));
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputText("##recordings-directory", state.recordingsDir.data(),
                      state.recordingsDir.size());
-    if (ImGui::Button("Browse...")) {
+    if (ImGui::Button(i18n::tr("Browse..."))) {
         std::string error;
         const std::string draft(state.recordingsDir.data());
         const auto initialDirectory = draft.empty() ? app.config().recordingsDirectory()
@@ -158,27 +199,27 @@ void drawConfigurationDialog(App& app) {
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Use default")) {
+    if (ImGui::Button(i18n::tr("Use default"))) {
         state.recordingsDir[0] = '\0';
         state.error.clear();
     }
     ImGui::SameLine();
-    ImGui::TextColored(theme::kMuted, "Empty uses Videos\\XiaomiViewer");
+    ImGui::TextColored(theme::kMuted, "%s", i18n::tr("Empty uses Videos\\XiaomiViewer"));
 
-    ImGui::TextColored(theme::kMuted, "Changes are saved and applied immediately.");
+    ImGui::TextColored(theme::kMuted, "%s", i18n::tr("Changes are saved and applied immediately."));
     if (!state.error.empty()) {
         ImGui::TextColored(theme::kFailed, "%s", state.error.c_str());
     }
 
     ImGui::Separator();
-    if (ImGui::Button("Apply", ImVec2(120.0f, 0.0f))) {
+    if (ImGui::Button(i18n::tr("Apply"), ImVec2(120.0f, 0.0f))) {
         if (app.applyConfigurationDialog()) {
             state.open = false;
             ImGui::CloseCurrentPopup();
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f))) {
+    if (ImGui::Button(i18n::tr("Cancel"), ImVec2(120.0f, 0.0f))) {
         state.open = false;
         ImGui::CloseCurrentPopup();
     }

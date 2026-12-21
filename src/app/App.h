@@ -15,6 +15,7 @@
 
 #include "app/Frameless.h"
 #include "app/CameraDiagnostics.h"
+#include "app/I18n.h"
 #include "app/ProgramUpdate.h"
 #include "cloud/Miot.h"
 #include "config/Config.h"
@@ -147,6 +148,8 @@ struct ConfigurationDialogState {
     int fontChoice = 0;
     float uiScale = 1.0f;
     float uiFontSize = 15.0f;
+    std::string language = "auto";
+    std::vector<i18n::LanguageOption> languages;
     bool autoUpdateCheck = true;
     float liveViewZoom = 2.0f;
     std::array<char, 64> fontSearch{};

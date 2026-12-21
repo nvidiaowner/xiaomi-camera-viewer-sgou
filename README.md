@@ -1,239 +1,93 @@
-# Xiaomi Camera Viewer
+# 小米摄像头查看器（Xiaomi Camera Viewer 汉化版）
 
-A native Windows application for watching and controlling Xiaomi CW400 and CW500
-cameras, with provisional support for the CW501D, CW300, C301, C701 and CW700S.
-One executable, no Docker, no WSL, no browser.
+> 本仓库为 [lubos-hnanicek/xiaomi-camera-viewer](https://github.com/lubos-hnanicek/xiaomi-camera-viewer) 的多语言 / 简体中文汉化分支（`nvidiaowner/xiaomi-camera-viewer-sgou`），采用**外置可选语言包架构**（`i18n-zh-CN.json`），支持自动跟随 Windows 系统语言或在 **文件 -> 首选项** 中一键热切换中/英文，并新增 Windows 中文字体自动回退（微软雅黑等）与 `.ttc` 字体集合支持。
 
-Video travels straight from the camera to your PC over the local network.
-Xiaomi's cloud is used only to sign in, list your devices, exchange the
-per-session encryption keys, and read or write camera settings.
+一款原生 Windows 小米摄像头实时查看与控制客户端，重点支持 **CW400** 与 **CW500**，并实验性支持 **CW501D、CW300、C301、C701、C400、C500 与 CW700S**。单可执行程序架构，无需 Docker、无需 WSL、无需浏览器。
 
-![Four cameras in the automatic grid](docs/screenshot.jpg)
+实时视频与音频直接通过局域网从摄像头传输到您的电脑。小米云端仅用于账号登录、获取设备列表、交换每次会话的加密密钥以及读写摄像头设置。
 
-Four cameras in the automatic grid, with the control pad on the selected tile.
-The pictures in the tiles are stand-ins rather than real camera output.
+![自动网格中的四路摄像头画面](docs/screenshot.jpg)
 
-## Downloads
+自动网格中的四路摄像头画面（选中画面左下角显示快捷控制面板；图中画面为示意图）。
 
-Download the latest application package for your Windows architecture:
+## 下载安装
 
-- [x64 application package](https://github.com/lubos-hnanicek/xiaomi-camera-viewer/releases/latest/download/XiaomiViewer-win-x64.zip)
-- [ARM64 application package](https://github.com/lubos-hnanicek/xiaomi-camera-viewer/releases/latest/download/XiaomiViewer-win-arm64.zip)
+根据您的 Windows 架构下载最新程序压缩包（解压即用）：
 
-These links contain the application package only. Matching symbol archives are
-attached separately to each release for debugging.
+- [x64 应用程序包](https://github.com/nvidiaowner/xiaomi-camera-viewer-sgou/releases/latest/download/XiaomiViewer-win-x64.zip)
+- [ARM64 应用程序包](https://github.com/nvidiaowner/xiaomi-camera-viewer-sgou/releases/latest/download/XiaomiViewer-win-arm64.zip)
 
-### Updating
+以上链接仅包含程序运行包，用于调试的符号归档会单独附带在每次 GitHub Release 中。
 
-Open **Help -> Check for updates** to check GitHub for a newer stable
-release. The confirmation dialog shows its changelog and download size. No
-application package is downloaded until you choose **Download and update**.
-By default, the app also checks once after launch. When a newer stable release is
-available, an **Update available** button appears in the main menu bar and opens
-the same confirmation dialog. This startup check can be disabled in
-**File -> Configuration** with **Check for updates after launch**; manual checks
-through **Help** remain available.
+### 程序更新
 
-The dialog shows download progress and supports cancellation before installation.
-The package is checked against GitHub's SHA-256 digest, and its version and
-architecture are validated. The standalone updater executable replaces the files
-and requests administrator approval only when the current application folder
-is not writable. The viewer then closes and the updater restarts it. Active
-recordings stop cleanly; your account, configuration
-and recordings are preserved. Unrelated files in the application folder are left
-alone. If replacement or restart fails, the helper attempts to restore the
-original files and reports the error. Failed updates retain their temporary
-files and backups for recovery.
+打开 **帮助 -> 检查更新...** 可检测本仓库 GitHub Releases 中的最新正式版。确认弹窗会展示更新日志与下载大小，在您点击 **下载并更新** 前不会下载任何文件。默认在启动后静默检查一次；若检测到新版本，主菜单栏会出现 **发现新版本** 按钮。可在 **文件 -> 首选项** 中取消勾选 **启动后自动检查更新**（手动检查仍可随时使用）。
 
-The startup check is silent and contacts GitHub only to read release metadata.
-Windows PowerShell, included with Windows, performs the update; no developer
-tools are needed. Administrator approval is requested only when the application
-folder is not writable.
+更新过程支持下载进度显示与安装前取消，自动校验 GitHub 提供的 SHA-256 摘要、版本号与目标架构。独立更新程序仅在当前程序目录不可写时请求管理员权限，更新期间会安全停止正在进行的录制，完整保留账号、配置、录像及目录内其他无关文件；若替换或重启失败会自动尝试回滚并保留备份文件。
 
-## Features
+## 核心特性
 
-- Live view of several cameras at once, in a 1x1, 2x2, 3x3 or automatic grid
-- Hardware HEVC and H.264 decoding through Direct3D 11 video acceleration
-- Pan and tilt with a hold-to-move pad
-- Listening to a camera's microphone, one camera at a time
-- Recording to Matroska (`.mkv`) files, picture and sound both remuxed rather
-  than re-encoded, so a recording is the camera's own stream at its own quality
-  and costs no CPU
-- Global recording into one synchronized multi-track MKV, plus a built-in player
-  that shows every video track in a grid and plays one selected microphone
-- Camera settings selected from model-specific MIoT tables: night vision, HDR,
-  image flip, motion detection and sensitivity, tracking, fill light, siren,
-  indicator LED, recording mode and SD card status
-- Playback of the footage on a camera's own SD card, browsed by day, hour and
-  clip, on the CW400, C400, C301, C701, global CW300 and both lenses of the CW500
-- Both lenses of a dual-lens CW500 or CW501D as independent tiles over one camera
-  session
-- Automatic reconnection with backoff when a camera drops the session
-- Sign-in handles captchas and two-step verification; the resulting token is
-  stored encrypted with your Windows account key
+- **多路实时监控**：支持单画面、2×2、3×3 及自动网格布局同时查看多台摄像头
+- **硬件加速解码**：基于 Direct3D 11 Video Acceleration (D3D11VA) 实现 H.265 (HEVC) 与 H.264 硬解，解码帧留在 GPU 上直接渲染缩放
+- **云台控制**：支持长按方向键或画面控制面板步进转动云台
+- **实时收听**：支持单路监听摄像头麦克风音频（内置 Opus / G.711 / PCM 解码）
+- **无损直录 MKV**：直接封装摄像头原始音视频流至 `.mkv`，无需重编码，保留原始画质且几乎不占 CPU
+- **多路同步全局录制与内置回放器**：支持将所有在线画面与各设备音频同步录进单个多轨 MKV，并通过内置播放器网格同步回放
+- **设备 MIoT 设置管理**：按型号适配 MIoT 规格表，支持夜视模式、HDR、画面翻转、移动侦测与灵敏度、追踪、补光灯、警报声、状态灯、录像模式及 SD 卡状态查看/维护
+- **摄像头 SD 卡直连回放与导出**：无需米家 App，支持按日期/小时/片段浏览并回放 CW400、C400、C301、C701、国际版 CW300 及 CW500 双摄内置存储卡，支持多选导出原始 MP4 文件
+- **双摄单连接复路**：CW500 / CW501D 两个独立镜头通过单一 P2P 会话同时显示为两个画面，不额外占用手机米家 App 连接名额
+- **断线自动重连**：摄像头会话断开后自动按退避间隔重连
+- **完整登录流程与本地加密**：支持图形验证码与二次验证，登录凭证使用 Windows DPAPI（当前用户密钥）加密存储
+- **可选语言包与中文自动回退**：通过程序同目录的 `i18n-*.json`（默认内置 `i18n-zh-CN.json`）实现全界面、设备 MIoT 设置项与内置帮助文档的动态翻译；支持自动跟随 Windows 系统语言，也可在 **文件 -> 首选项 -> 界面语言** 随时切换中/英文或放入自定义语言包。同时支持 Windows `.ttf` 与 `.ttc` 字体（如微软雅黑），即使选择内置 `ProggyVector` / `ProggyClean` 也会自动合并系统中文字体回退，杜绝中文方块乱码
 
-Out of scope for now: two-way audio. Talking back needs an encoder and the
-return channel worked out; listening does not, and is implemented.
+> 当前暂未实现双向语音对讲（仅支持单向收听）。
 
-Playback from the camera's SD card was out of scope for a long time, and the
-reasoning was wrong. MISS names a playback request and response (0x10D, 0x10E),
-no payload for either is documented, no public implementation sends one, and a
-CW400 and a CW500 answered fourteen candidate payloads with complete silence.
-Since the cameras never reject anything, a wrong payload and an unsupported
-command looked identical, which left nothing to search against.
+## 运行环境要求
 
-What broke the deadlock was reading the firmware instead of guessing at it.
-IMILAB, who make these boards for Xiaomi, publish their images; the handler for
-0x10D is in there, and it names every field it insists on. The silence was a
-request missing a field, not a camera refusing to discuss playback -- the
-firmware abandons a request it cannot parse without answering, so an incomplete
-request and an unsupported command really do look the same from outside.
+- Windows 10 1809 及以上版本（x64 或 ARM64）
+- 支持 Direct3D 11 Feature Level 11.0 及视频硬件加速的显卡（2014 年之后的 Intel / AMD / NVIDIA 显卡基本均满足）
+- 摄像头与电脑需位于**同一局域网子网**（小米摄像头会拒绝跨网段连接，VPN 或跨路由 VLAN 无法使用）
+- 小米账号（需选择与米家 App 一致的服务器地区）
+- Windows 防火墙需允许本程序接收 UDP 流量，详见下方 [Windows 防火墙配置](#windows-防火墙配置)
 
-Two discoveries followed from that. A playback request is answered only for a
-clip's exact first second, which is why every earlier candidate would have
-failed even with the right fields: those instants are arbitrary and are written
-down in only one place. That place is the second discovery -- a catalogue of
-every clip on the card, which the camera sends over RDT, the file-transfer
-channel this bridge had never opened. Channel 1 had looked idle because it
-answers only what it recognises, and it wants its own framing rather than a MISS
-command.
+## 快速上手
 
-`scripts/probe-rdt.ps1` and `scripts/probe-playback.ps1` are the experiments that
-worked it out, kept because they are how the next model will be worked out.
-`scripts/probe-sdcard.ps1` is the different thing: it exercises the finished API
-against a camera, and is the check that what was learnt survived into the code.
+1. 运行 `XiaomiViewer.exe`，使用小米账号登录并选择对应服务器地区。所选地区必须与米家 App 一致（选错地区会返回空设备列表而非报错）。
+2. 打开 **摄像头管理**，点击 **从账号刷新**，将需要监控的摄像头添加到网格（含共享给当前账号的设备；CW500 双摄会分别提供镜头 1 与镜头 2）。添加后即自动开始拉流。
+3. 常用快捷键与鼠标操作：
+   - 单击画面选中，`Tab` / `Shift+Tab` 切换选中设备
+   - 双击画面或按 `F` 单画面聚焦，`Esc` 返回网格
+   - 按住 `Alt` 并左键拖动画面可调整排列顺序（自动保存至 `%APPDATA%\XiaomiViewer\config.json`）
+   - 方向键长按控制云台转动，`R` 录制所选摄像头，`Shift+R` 录制全部在线画面，`A` 收听/静音，`C` 显示/隐藏控制面板
+   - 在实时或 SD 卡画面上**按住鼠标右键**局部放大（默认 2x，可在 **文件 -> 首选项** 调整，设为 `1.0` 关闭），按住同时移动鼠标平移
+   - `F11` 全屏显示（隐藏菜单栏与工具栏），`Esc` 或 `F11` 退出全屏
+   - `F1` 或 **帮助 -> 使用说明** 可随时查阅内置中文完整帮助手册
 
-## Requirements
+## 音频收听
 
-- Windows 10 1809 or newer, x64 or ARM64
-- A GPU supporting Direct3D 11 feature level 11.0 with video acceleration.
-  Any Intel, AMD or NVIDIA GPU from roughly 2014 onward qualifies.
-- Cameras on the same local network as the PC. Xiaomi cameras refuse
-  connections from another subnet, so a VPN or a routed VLAN will not work.
-- A Mi account, with the correct server region for your cameras
-- Windows Firewall has to let the app receive UDP, or nothing will connect. See
-  [Windows Firewall](#windows-firewall).
+按 `A` 或点击控制面板上的 **收听** 即可播放所选摄像头的麦克风声音。同一时间仅播放一台摄像头的音频，正在发声的画面底部会显示 `声音` 标记；音量可在 Windows 音量合成器中独立调节。
 
-## Getting started
+每路连接默认请求音频流（流量极小，可实现一键即时收听，且未收听时不消耗解码资源）。若某型号摄像头不兼容音频请求，可在 `config.json` 中为该摄像头设置 `"audio": false`。
 
-Run `XiaomiViewer.exe`, sign in with your Mi account, and pick your region. The
-region must match the one the Mi Home app uses; the wrong one produces an empty
-device list rather than an error, because Xiaomi shards accounts by region.
+## 协助适配新型号摄像头（摄像头诊断）
 
-Then open **Cameras**, press **Refresh from account**, and add the cameras you
-want. This includes cameras shared with the signed-in Mi account. A dual-lens
-CW500 offers both lenses separately. The grid starts streaming as soon as a
-camera is added.
+登录账号并关闭手机米家 App 实时预览后，打开 **帮助 -> 摄像头诊断...**，刷新并选择任意设备（包括未支持或未加入网格的型号），点击 **开始采集诊断信息**。采集期间仅暂停该设备的实时画面并在结束后自动恢复。
 
-Click a tile to select it, or walk through them with `Tab` and `Shift+Tab`.
-Double-click a tile, or press `F`, to focus a single camera; `Esc` goes back. The
-grid order can be changed by holding `Alt` and dragging a tile with the left
-mouse button. The order is saved in `%APPDATA%\XiaomiViewer\config.json` and
-restored when the app starts. The
-arrow keys pan and tilt the selected camera, holding the movement for as long as
-the key is down, `R` starts or stops recording it, and `A` listens to it. Hold
-the right mouse button over live video to magnify it, then move the mouse while
-holding to pan around the image. The default is 2x; **File -> Configuration**
-changes the factor, and `1.0` disables magnification. While the live grid is on
-screen these keys belong to the cameras,
-so Tab does not walk the toolbar there the way it does on the other screens.
-`F11` goes fullscreen: the window covers the whole monitor, edge to edge, with
-no menu bar. What it shows is unchanged, so the grid stays a grid and a focused
-camera stays focused, and `F` still switches between the two. `Esc` or `F11`
-again leaves fullscreen.
-
-All of this is in the app as well. **Help -> Contents**, or `F1`, opens a window
-with every key and mouse button it answers to, what recording and listening do,
-and what to check when a camera will not connect.
-
-The focused tile gets a control pad in its bottom-left corner. Its arrows pan and
-tilt, and they are left out for a lens with no motor behind it, which the fixed
-second lens of a CW500 is. Under them are the three settings worth reaching
-without leaving the picture -- the audible alarm, the fill light (the `LED`
-button) and night vision -- and a camera that does not offer one of them does not
-show it. Everything else lives in the settings panel.
-
-## Listening
-
-`Listen` on the pad, or `A`, plays the selected camera's microphone. One camera
-is audible at a time: pressing `A` on another moves the sound rather than adding
-to it, because four cameras at once is noise nobody can pick a sound out of. The
-audible tile is marked `AUDIO` in its footer, so it can be found without going
-tile to tile, and the level belongs to the Windows volume mixer, where the app
-appears as its own session.
-
-Every session asks the camera for audio whether or not anyone is listening,
-which is what makes the button instant: it costs a few kilobytes a second next
-to the video's megabits, and the alternative is renegotiating the session on
-every press. Only the camera being listened to is decoded, so a muted grid costs
-nothing at all. `audio: false` for a camera in the configuration file turns the
-request off for a model that dislikes being asked; the pad then says the camera
-is not sending any audio.
-
-The cameras tested here send Opus at 16 kHz, mono. G.711 and raw PCM are
-handled too, since MISS names them, but no camera has been seen to use them.
-`scripts/probe-audio.ps1` reports what a camera actually sends, which is how
-that was settled and how a model that sends something else would be found.
-
-## Helping support another camera
-
-Sign in, close Mi Home live view, and open **Help -> Camera diagnostics**. Refresh
-the account list and select any camera, including an unsupported model that has
-never been added to the grid. Choose **Collect diagnostics**. The selected
-camera's live tiles pause during collection and resume afterwards; other cameras
-keep running. Stop this camera's recordings and close SD playback first.
-
-The dialog shows progress, supports cancellation, and opens the completed bundle
-folder and owner report. App-launched reports are saved under
-`%APPDATA%\XiaomiViewer\Diagnostics`. No console or developer tools are needed.
-
-The package also includes `collect-camera-diagnostics.ps1` for standalone use.
-Close the viewer before running it from PowerShell in the unpacked folder:
+报告默认保存于 `%APPDATA%\XiaomiViewer\Diagnostics`，也支持使用程序包内附带的独立脚本 `collect-camera-diagnostics.ps1`（运行前请先关闭查看器）：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\collect-camera-diagnostics.ps1
 ```
 
-Choose the camera when prompted. Standalone runs put a reviewable folder and ZIP
-on your Desktop. Both workflows include model/specification data, read-only property results,
-transport negotiation, command replies, RDT observations and media headers. It
-also keeps partial results when a camera cannot connect. No developer tools,
-administrator rights, camera credentials or manual configuration edits are
-needed. The app saves its current configuration automatically before launching
-the collector; standalone runs leave the existing configuration unchanged.
-The execution-policy override applies only to this PowerShell process.
+诊断包不包含账号凭证、会话密钥与音视频画面，也不会自动上传；SD 卡目录摘要、固件查询与应用日志均为可选勾选项。分享前请务必检查文件内容并填写 `owner-report.txt`，详见 [docs/camera-diagnostics.md](docs/camera-diagnostics.md)。
 
-Fill in the folder's `owner-report.txt`, inspect the files for personal data,
-and re-zip the folder before sharing. Account tokens, session keys and media
-payloads are excluded; nothing is uploaded automatically. SD catalogue
-inspection, viewer logs and firmware URL discovery are opt-in.
+## Windows 防火墙配置
 
-See [the camera diagnostics guide](docs/camera-diagnostics.md) for options,
-privacy limits, and the next steps when Mi Home/plugin or firmware evidence is
-needed. A report helps establish what is missing; it cannot guarantee support
-for a different transport or substitute for every hardware experiment.
+本程序必须获准接收**入站 UDP**，否则任何摄像头都无法连接。
 
-## Windows Firewall
+局域网发现与 CS2 握手均从随机本地端口向目标设备及网段广播地址的 `32108` 端口发包，而摄像头会从另一个随机高端口回复，Windows 防火墙会将其视为未匹配的入站数据包予以丢弃。
 
-The app must be allowed to receive UDP. Without that, no camera connects.
-
-Discovery and the CS2 handshake both work the same way: a UDP socket on an
-ephemeral local port sends to the camera and to the directed broadcast of its
-subnet on port 32108, and the camera answers from a different port than the one
-it was asked on. Windows has no outbound conversation to match those replies
-against, so it treats them as unsolicited and drops them. The media session may
-then run over TCP, but the handshake that negotiates it never does, so the rule
-is needed either way.
-
-Windows normally asks on the first run, and allowing it there is enough --
-provided the profile it is allowed on is the one the camera network uses. A
-Wi-Fi network set to Public is not covered by a rule that allows only Private.
-If that prompt was dismissed, Windows records the refusal as a block rule, and a
-block rule beats an allow rule added afterwards, so that one has to go before a
-new rule will help.
-
-To create the rule by hand, in PowerShell as administrator, with the path
-pointing at wherever the executable was unpacked:
+首次启动时 Windows 通常会弹出授权提示，请确保放行摄像头所在网络对应的配置文件（专用/公用）。若曾关闭或拒绝弹窗，需先删除防火墙中对应的**阻止规则**，或以管理员身份运行以下 PowerShell 命令放行（请将路径替换为实际解压位置）：
 
 ```powershell
 New-NetFirewallRule -DisplayName "Xiaomi Camera Viewer" -Direction Inbound `
@@ -241,593 +95,90 @@ New-NetFirewallRule -DisplayName "Xiaomi Camera Viewer" -Direction Inbound `
     -Protocol UDP -Action Allow -Profile Private,Domain
 ```
 
-The rule matches the program rather than a port, because the port the app
-listens on is a different one every run.
+## 录像与本地回放
 
-The log separates this from a camera that is not there. When replies are being
-dropped nothing arrives at all, which reads `nothing on the subnet answered`. A
-camera that is switched off or has moved reads `the camera did not answer,
-though N datagram(s) arrived from other devices on the subnet`, because those
-other devices' replies did get through.
+- 按 `R` 或点击 **录制** 会将所选摄像头原始流无损封装写入 `视频\XiaomiViewer\<摄像头> <日期> <时间>.mkv`。可在 **视频流 -> 打开录像文件夹** 快速定位，或在 **文件 -> 首选项** 修改录像保存目录。
+- 按 `Shift+R` 或点击 **录制全部画面** 会创建同步多轨 MKV（每路在线画面一条视频轨，每台物理摄像头一条音轨）。
+- 按 `Ctrl+O` 或 **文件 -> 打开录像...** 可使用内置播放器以同步网格回放 MKV，支持双击聚焦单轨、切换音轨、按本机时区显示录制时间、`Space` 暂停、左/右方向键跳转 5 秒。
 
-## Recording
+## 摄像头 SD 卡回放与导出
 
-`Record` on the pad, or `R`, writes the focused camera's stream to
-`Videos\XiaomiViewer\<camera> <date> <time>.mkv`. **Streams -> Open recordings
-folder** goes there, and **File -> Configuration** can choose a different
-recording folder.
+通过 **视图 -> 摄像头 SD 卡** 选择设备即可直接浏览和回放设备内置存储卡中的录像（支持 CW400、C400、C301、C701、CW500 双摄及国际版 CW300）。打开 SD 卡视图会先暂停实时网格，点击 **返回实时画面** 或按 `Esc` 自动恢复。
 
-Nothing is re-encoded: the camera's own H.265 or H.264 access units are put into
-a Matroska container as they arrive, and its audio packets go into a second
-track beside them, untouched in the same way. A recording is therefore
-pixel-identical to what the camera sent, at whatever bitrate and frame rate it
-chose, and it costs a few percent of one core rather than a GPU encoder. Sound
-is recorded whether or not anyone is listening at the time, since it is the same
-packets either way.
+- 单击片段即可播放；按住 `Ctrl` 或 `Shift` 多选片段后，右键选择 **保存片段** 可将摄像头原始 MP4 文件下载到本地录像目录。
+- 摄像头固件仅支持从片段精确起始秒开始播放，拖动进度条会自动跳至覆盖该时刻的片段开头；左/右方向键可切换整段。
+- CW500 第二镜头按单段 MP4 文件拉取并本地解码播放，因此起播前会有短暂下载耗时。
 
-`Record all live`, or `Shift+R`, creates one synchronized MKV with one video
-track per live view and one audio track per physical camera. The track list is
-fixed when recording starts; reconnecting cameras keep their tracks and leave a
-real-time gap, while cameras that become live later wait for the next recording.
+## 窗口与首选项
 
-**File -> Open recording**, or `Ctrl+O`, opens local MKV recordings in the
-built-in player. Every video track is shown in a synchronized grid; double-click
-a tile or press `F` to focus it. The audio menu plays one camera microphone at a
-time or mutes sound. New recordings store their UTC start time, which the player
-shows in the PC's current local time zone as playback moves. `Space` pauses, the
-arrow keys seek five seconds, and returning to the live grid reconnects the
-cameras.
+- 单实例运行，重复启动会直接激活已有窗口。
+- 无系统标题栏设计，菜单栏即标题栏，完整兼容 Windows 贴靠与 Windows 11 贴靠布局浮窗。
+- 帮助窗口与运行日志窗口支持拖出主窗口边缘成为独立浮动窗口（归属主窗口，不遮挡操作并支持跨屏摆放）。
+- **视图 -> 窗口置顶** 可将查看器固定在最前，登录前即生效并自动记忆。
+- **文件 -> 首选项** 可随时调整界面语言（自动跟随系统 / English / 简体中文 / 自定义 `i18n-*.json` 语言包）、界面缩放、字体（支持内置 ProggyVector / ProggyClean 及 Windows 系统 `.ttf`/`.ttc` 字体）、字号、右键放大倍数、启动自动更新检查与录像保存目录。
 
-Three consequences of recording the stream rather than a re-encode of it. A file
-can only begin on a keyframe, so recording starts within a second or two of
-being asked rather than instantly; the pad says `starting` until it does. A
-session that drops ends its file and the reconnection opens a new one, because
-two sessions do not share a timeline. And the audio track has to be declared
-when the file is created, so a recording started before the camera has sent its
-first audio packet -- a second or so after connecting -- is video only.
+### 自定义与扩展语言包
 
-## Playing a camera's SD card
+程序启动时会自动扫描可执行文件同目录以及 `%APPDATA%\XiaomiViewer\` 下的 `i18n-*.json` 文件（用户目录中的同代码语言包优先）。您可以复制 `i18n-zh-CN.json` 为例如 `i18n-zh-TW.json` 或 `i18n-ja-JP.json`，修改 `_meta.code` 与 `_meta.name` 即可在 **文件 -> 首选项 -> 界面语言** 中直接选用，无需重新编译。
 
-**View -> Camera SD card** picks a camera and plays what is on the card inside
-it, without Mi Home. Choose a day, an hour and a clip; the camera plays that clip
-and then runs on through the ones after it, in real time. **Back to live**, or
-Escape, closes the card and returns to the live grid. Sound plays too if you tick
-the box. Hold the right mouse button over the picture to magnify it, the same
-way as on the live grid.
+## 从源码构建
 
-The bar under the picture seeks within the selected day. The camera will only
-start at a clip's first second, so the thumb jumps to the clip covering that
-moment. Left and Right skip a whole clip.
-
-Click a clip to play it. Ctrl-click and Shift-click mark more than one.
-Right-click the clip list and choose **Save** to download the marked files as
-the camera stored them (MP4) into the recordings folder.
-
-Opening a card stops the live grid first. A camera serves one peer-to-peer
-session comfortably and a second one only argues with the first over the same
-link, so the grid comes back when you leave the screen.
-
-Two things about the footage are worth knowing, because they are the camera's
-rules rather than this program's:
-
-- **A clip can only be played from its own first second.** The camera records in
-  clips of about a minute, but it starts each one where the last ended rather
-  than on the minute, so their start times look arbitrary. Asking for a round
-  minute, or for any instant inside a clip that is not its first, is answered
-  "not found" by a camera that plainly holds the footage. The clip list and the
-  seek bar both name those catalogue starts: dragging the bar plays the clip
-  covering that moment, from its beginning.
-- **The catalogue is the whole card.** A fortnight of continuous recording is
-  around twenty thousand clips, which the camera hands over in a second or two
-  as one table. It is read once when the screen opens. A dual-lens CW500 keeps
-  one such catalogue *per lens*, and the two do not line up: each lens starts a
-  new file where its own last one ended, so out of some twenty thousand clips
-  only about thirteen hundred starts are shared. Each tile browses its own list.
-- **The second lens arrives as files, not as a stream.** The main lens is
-  streamed in real time; the second is downloaded a clip at a time and decoded
-  here, so it pauses for a moment before each minute. That is the camera's
-  doing rather than a preference: it will stream that picture only
-  intermittently, while it hands the file over every time.
-
-The CW400, C400 (`chuangmi.camera.039a04`), C301 (`mxiang.camera.c301`),
-C701 (`chuangmi.camera.079ae2`), CW500 and global/EU CW300
-(`mxiang.camera.moc006`) are offered. The requests
-were recovered from IMILAB's published firmware for the CW400 and CW500 boards;
-C400 follows the same playback path in this build, but its hardware coverage is
-model-specific. A model that reads the requests differently does not fail
-politely: it says nothing at all. The CW300 was added after
-`scripts/probe-sdcard.ps1` showed a real one answering the same requests: a
-catalogue of about ten thousand clips in under a second, and `filefound`
-followed by frames at real-time rate. Other cameras are listed but greyed out
-rather than being allowed to sit on an empty screen.
-
-The C301 and C701 needed no protocol change at all, only their model ids. A
-real C301 returned a 3,971-clip index in the same 8-byte records, answered
-`0x10D` with `filefound` for an exact clip start, and streamed that clip at
-1.05x real time. Its original files download over RDT at 1.1–2.3 MB/s, which
-for the 4–8 MB minutes it records is 10–23x real time: a minute of footage
-arrives in three to six seconds. A C701 answered identically with 10,460 clips
-(seven days of continuous recording, 60-second files) and 4K files of 2.5–11 MB.
-Its transfer reaches 2.4–3.7 MB/s, 20–77x real time, even though its 3840x2160
-HEVC picture is larger; a transfer still finishes in one to three seconds.
-Both send HEVC with Opus audio, and every downloaded file decoded end to end
-without an error.
-
-C301 files are consistently four bytes short of the size their final `mdat`
-declares. FFmpeg decodes them completely, so the missing bytes appear to be
-padding rather than lost footage; C701 files have no such shortfall.
-`scripts/probe-sdcard.ps1 -Mode download` is the measurement for both.
-
-## Window and configuration
-
-Only one copy runs at a time in the current Windows session. Launching it again brings the
-running one to the front rather than starting a second, which would compete with
-the first for the cameras.
-
-There is no Windows title bar: the menu bar is the title bar, with minimize,
-maximize and close drawn at its right end. Dragging the empty part of it moves
-the window and double-clicking maximizes, and everything Windows does with a
-normal frame still works — the resize edges, Aero Snap, Win+arrow, Alt+Space,
-and the Windows 11 snap layouts flyout when the mouse rests on maximize.
-
-The window opens where it was closed, maximized if it was left maximized. A
-saved position is dropped in favour of the default when less than half of the
-window would land on a monitor, so unplugging the screen it was on does not
-leave it somewhere it cannot be dragged back from.
-
-The help and the log are floating windows that need not stay inside the
-application: dragging one by its title bar past the edge of the window gives it a
-window of its own, which can sit beside the picture or on another monitor.
-Dragging it back inside puts it back. A window that has been let out is owned by
-the main one, so it stays above it instead of being buried by a click on the
-video, and it minimizes and restores along with it, without blocking anything
-underneath the way a dialog would.
-
-Settings and the log live under the **View** menu. **File -> Configuration**
-opens the application preferences from any screen. It lets you set UI scale,
-choose a font and size, change live-view magnification, and choose the recording
-folder. Changes are saved to `%APPDATA%\XiaomiViewer\config.json`; font changes
-apply immediately. The configuration file is next to a log file that is worth
-reading first if a camera will not connect.
-
-**View -> Always on top** keeps the viewer above other windows. The checkable
-menu item applies immediately and is available even before signing in. It is
-off by default, and your choice is restored on the next launch.
-
-The Windows font selector uses installed system and per-user TrueType fonts and
-displays their friendly names. ProggyClean uses Dear ImGui's embedded 13-pixel
-bitmap font and keeps its fixed size.
-
-## Building
-
-You need Visual Studio 2026 with the C++ toolset, plus Go and a mingw-w64
-toolchain for the protocol bridge. The default x64 build uses WinLibs:
+需要 Visual Studio 2026（含 C++ 工具集）、Go 以及用于编译协议桥接 DLL 的 mingw-w64 工具链（x64 默认使用 WinLibs）：
 
 ```powershell
 winget install --id GoLang.Go
 winget install --id BrechtSanders.WinLibs.POSIX.UCRT
 ```
 
-Then:
+然后拉取依赖并编译：
 
 ```powershell
-.\scripts\fetch-deps.ps1     # Dear ImGui, nlohmann/json, ProggyVector, FFmpeg
-.\scripts\build.ps1          # configure and build everything
-.\scripts\build.ps1 -Package # ...and write a redistributable zip to dist\
+.\scripts\fetch-deps.ps1      # 拉取 Dear ImGui、nlohmann/json、ProggyVector、FFmpeg
+.\scripts\build.ps1           # 配置并编译全部目标
+.\scripts\build.ps1 -Package  # 同时在 dist\ 生成可分发压缩包
 ```
 
-For an ARM64 build, install the bridge toolchain from an MSYS2 CLANG64 shell.
-The build uses the x64-hosted Clang driver with the ARM64 sysroot, so the
-CLANGARM64 shell's compiler alone is not sufficient on an x64 Windows host:
+ARM64 交叉编译需通过 MSYS2 CLANG64 环境安装对应工具链，详见原项目脚本 `scripts/build-bridge.ps1` 与 `.github/workflows/ci.yml`。
+
+运行测试：
 
 ```powershell
-pacman -S mingw-w64-clang-aarch64-toolchain mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm-tools
+cd bridge; go test ./...          # Go 协议与分发逻辑测试
+.\scripts\test-bridge-abi.ps1     # 桥接 DLL 的 C ABI 测试
+.\scripts\check-metadata.ps1      # 二进制版本元数据一致性检查
+.\scripts\build.ps1 -TestsOnly    # 硬件无关的原生 CTest 单元测试
 ```
 
-If MSYS2 is not installed under `%LOCALAPPDATA%\msys2`, point the build at its
-installation directory before building:
+## 工作原理
 
-```powershell
-$env:MSYS2_LOCATION = 'C:\msys64'
-```
-
-Then select the target explicitly:
-
-```powershell
-.\scripts\fetch-deps.ps1 -Architecture arm64
-.\scripts\build.ps1 -Architecture arm64 -Package
-```
-
-The two targets use separate dependency, build and package directories. Release
-archives are named `win-x64` and `win-arm64`.
-
-`build.ps1` finds Visual Studio itself and uses its bundled CMake and Ninja, so
-no developer command prompt is needed. It selects the first `cl.exe` in the
-developer environment's PATH, keeping ARM64 and x64 toolsets separate. The Go
-bridge is built as a dependency of the executable, so a plain `cmake --build`
-also works from the IDE.
-
-If a Visual Studio update removes the previously used compiler, `build.ps1`
-automatically refreshes CMake's cache and compiler metadata. Existing build
-outputs are retained.
-
-Tests:
-
-```powershell
-cd bridge; go test ./...          # protocol and dispatch logic
-.\scripts\test-bridge-abi.ps1     # the C ABI, against the real DLL
-.\scripts\check-metadata.ps1      # version resources, which signing depends on
-.\scripts\build.ps1 -TestsOnly    # the four native CTest targets
-```
-
-Native tests keep assertions enabled in every configuration, including
-RelWithDebInfo and Release.
-
-The version in the `project()` call in `CMakeLists.txt` is the only place a
-version is written by hand. The executable's version resource, the application
-manifest, the bridge DLL and the names of the zips are all derived from it, so
-bumping it is the whole of a version bump.
-
-### Releases
-
-Published releases are built by the
-[release workflow](.github/workflows/release.yml), not on a developer machine.
-The project binaries are unsigned, so Windows may show an unknown-publisher or
-SmartScreen warning when they are first run.
-
-To cut a release, bump `VERSION` in `CMakeLists.txt`, commit it, and push a
-matching tag such as `v0.4.0`. The workflow builds and tests that exact source,
-uploads the package and symbols, and creates a GitHub release. It initially
-creates the release as a draft while uploading the assets, then publishes it.
-
-## How it works
-
-```
-XiaomiViewer.exe (MSVC)                     xmbridge.dll (Go)
-  Dear ImGui + D3D11  ──── C ABI, JSON ────►  Mi cloud: login, devices, MIoT
-  libavcodec HEVC     ◄─── access units ────  MISS protocol over CS2 P2P
-  D3D11 video processor                              │
+```text
+XiaomiViewer.exe (MSVC C++)                 xmbridge.dll (Go)
+  Dear ImGui + D3D11  ──── C ABI, JSON ────►  小米云端：登录、设备列表、MIoT
+  libavcodec HEVC     ◄─── Annex-B 码流 ────  基于 CS2 P2P 的 MISS 协议
+  D3D11 视频处理器                                   │
                                                      ▼
-                                              camera on the LAN
+                                              局域网内的摄像头
 ```
 
-The split exists because the hard part of talking to these cameras is not the
-video, it is Xiaomi's account request signing, the Curve25519 key exchange and
-the CS2 transport. [go2rtc](https://github.com/AlexxIT/go2rtc) already implements
-all of that correctly in about 50 KB of Go, so that code is vendored into a
-C-ABI DLL rather than hand-ported. When upstream fixes a protocol change, the
-fix can be pulled in as a diff. `bridge/NOTICE.md` records exactly what was
-taken and what was changed.
+## 已知限制
 
-The application above it does UI, decode and render only. Decoding goes through
-libavcodec's D3D11VA path rather than Media Foundation, whose HEVC decoder needs
-a paid extension from the Microsoft Store. Decoded surfaces stay on the GPU: the
-video processor converts them to RGB and scales them without a trip through
-system memory.
+- 仅支持与电脑处于同一局域网子网的摄像头，不支持 VPN 或跨网段路由。
+- 云台按固件固定步长步进移动；若米家 App 同时打开实时画面，摄像头可能会忽略本客户端的云台指令。
+- SD 卡回放不支持暂停或片段内精确跳转（仅支持跳到对应片段开头）。
+- 仅支持单向收听（单声道），暂不支持双向语音对讲。
+- 旧款非 CS2（如 TUTK）传输协议的摄像头不受支持并会给出明确提示。
 
-The control plane is a single JSON-in, JSON-out entry point, so adding features
-does not churn the ABI. Video frames get dedicated functions and stay in the
-Annex-B form the camera sends, which is exactly what libavcodec's parser wants,
-so nothing rewrites bitstreams anywhere along the path.
+## 隐私说明
 
-## Discovery
+- 登录、获取设备列表与读写设置直接请求您所选地区的小米官方服务器，适用[小米隐私政策](https://privacy.mi.com/all/zh_CN)。
+- 实时音视频数据仅在局域网内由摄像头直连本机。
+- 无任何遥测与崩溃上报；启动后默认仅向 GitHub 查询发布元数据，未获确认不下载更新包，并可在首选项中关闭。
+- 账号令牌仅通过 Windows DPAPI 加密存储在本地，录像仅保存至您指定的本地文件夹。
 
-The CS2 handshake starts with a "LAN search" datagram on UDP 32108. go2rtc sends
-it only to the camera's address, but the CW400 family ignores that and answers
-only the subnet broadcast, which is why those cameras time out under go2rtc with
-nothing at all coming back.
+## 致谢与许可
 
-This app therefore sends the search to both the camera and the directed
-broadcast of whichever local subnet contains it, and accepts the reply only from
-the camera it asked for. Cameras answer from a random high port, not from 32108.
+- 原版项目：[lubos-hnanicek/xiaomi-camera-viewer](https://github.com/lubos-hnanicek/xiaomi-camera-viewer)
+- 小米协议核心实现源自 Alexey Khit 的 [go2rtc](https://github.com/AlexxIT/go2rtc)（MIT 协议）
+- 全部第三方依赖与许可信息请见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
-IPv4 destinations use an IPv4 socket, and transient probe-send failures do not
-stop handshake retries. Established UDP and TCP sessions send periodic
-keepalives even during gaps in media traffic. Closing a session notifies the
-camera before closing the socket, so its streaming slot can be released promptly.
-
-Saved camera addresses are not used as connection targets: a DHCP lease can
-change without anyone changing the network settings. Each new stream connection
-refreshes the camera's cloud device entry and first tries an authenticated
-connection to its current address. A successful connection does not require a
-separate broadcast discovery step. If the address is missing, 0.0.0.0, or the
-CS2 transport connection fails, the app broadcasts the discovery packet and
-retries once at the responding camera's address. Cloud and authentication errors
-do not trigger rediscovery. Failures are reported rather than falling back to
-an old saved address.
-
-Two facts identify it there, because either one alone fails on some network. One
-is the address the cloud holds now, which is what the camera itself last
-reported and is usually current even when the saved copy is not. The other is
-the MAC from the device list, matched against the neighbour table, which is what
-covers a camera the cloud has never had an address for. A MAC match needs the
-camera's own frames to reach the PC, so it fails behind a repeater or mesh node
-that answers ARP with an address of its own; the cloud's address covers that
-case, and the search accepts whichever answers first.
-
-## Stream quality
-
-Xiaomi's numeric quality profiles mean different things on different models, and
-"High" picks the right one per model. The mapping was measured rather than
-guessed:
-
-| Model | Profile 1 | Profile 2 | Profile 3 |
-| --- | --- | --- | --- |
-| CW400 `isa.camera.hlc8a` | 640x360 | connects, sends nothing | 2560x1440 |
-| CW500 `isa.camera.500dh` | 640x360 | 640x360 | 2560x1440 |
-| CW300 global/EU `mxiang.camera.moc006` | 848x480 | 848x480 | 2560x1440 |
-
-If a camera not in the table gives no picture or a small one on **High**, pick a
-numbered profile under **Override** in the Cameras view. The **Test numbered
-profiles...** action in the Quality menu guides through profiles 0-5 one at a
-time, reporting decoded sizes, codec and negotiated transport. Tests are
-temporary unless **Use** is chosen for a measured result; **Close and restore**
-returns to the original quality. Reported dimensions come from decoded frames
-and may reflect incorrect H.265 SPS data.
-
-Each profile also has a **Capture** action for a raw H.265 probe. It starts a
-fresh stream, waits up to 30 seconds for video, then saves up to 10 seconds or
-32 MiB of unchanged video access units under
-`<recording folder>\Raw captures`. The app automatically analyzes each capture
-locally with FFmpeg and includes probe and decode results in **Copy results**.
-Raw captures can contain private camera video and stay on this PC. Never upload
-the `.h265` file; share only the copied text output.
-
-`scripts/probe-quality.ps1` can also sweep profiles and compare transports. For
-the HLC7, the script finds the camera in the local XiaomiViewer config by model,
-so the user does not need to know its DID. If multiple HLC7 cameras are
-configured, it prompts for one by name. Compare profiles 2 and 3 over automatic,
-UDP and TCP:
-
-```powershell
-.\scripts\probe-quality.ps1 -Qualities @('2','3') `
-    -Transports @('auto','udp','tcp') -SecondsPerRun 30 -CooldownSeconds 90
-```
-
-The report includes the negotiated transport and both output and decoder-surface
-sizes, including later changes. It reads viewer logs only; it does not capture
-the video payload or inspect the H.265 SPS, so a stable 640x360 result cannot
-distinguish a real SD stream from incorrect SPS dimensions. The script disables
-audio when the config supports it, backs up and restores the config and existing
-log, and waits between sessions so the camera can recover. Use `-ViewerPath` to
-point to an installed build; otherwise it uses the local RelWithDebInfo build.
-
-## Experimental CW300 support
-
-The Chinese `mxiang.camera.moc001` and global/EU `mxiang.camera.moc006` CW300
-variants are recognised. Their published specifications describe a
-single-channel 2560x1440 camera using H.265 and Opus over MISS, and a working
-[go2rtc CW300 deployment](https://github.com/justi/xiaomi-cw300-unifi) uses the
-normal profile 2.
-
-A hardware sweep against a real global/EU CW300 (`scripts/probe-quality.ps1`,
-every profile 0 through 5) found that profiles 0-2 -- including profile 2, the
-external deployment's default and what this viewer used to select for
-**High** -- give only 848x480. Profiles 3 and 5 give the full 2560x1440 over
-the ordinary `cs2+tcp` transport, and profile 4 gives that same 2560x1440 but
-negotiates `cs2+udp` instead, which is worth knowing if a network only lets
-one of the two through. The viewer now selects profile 3 for **High** on that
-model, the same relationship as the CW400 and CW500. The China variant has not
-had its own sweep and keeps the old default until it does; the numbered
-overrides remain available either way.
-
-The settings panel uses separate MIoT maps transcribed from the
-[moc001](https://home.miot-spec.com/spec/mxiang.camera.moc001) and
-[moc006](https://home.miot-spec.com/spec/mxiang.camera.moc006) specifications.
-This matters because several CW300 property numbers mean something different on
-the CW400/CW500 map, and the two CW300 regions even use different property
-numbers for AI detection.
-
-Live video and audio are now confirmed against a real global/EU CW300: H.265
-at 2560x1440 on profile 3, Opus audio, and a session that holds up over the
-same TCP keepalive the CW400 and CW500 rely on. Pan and tilt are still less
-certain. The control pad sends the same encrypted MISS `0x112`
-`{"operation":N}` steps verified on the CW400 and CW500, but there is no public
-CW300 capture confirming that payload, and no hardware run here has exercised
-it yet. `scripts/probe-ptz.ps1` is the acceptance test for that. The China
-variant has had none of this run against it yet.
-
-## Experimental CW700S support
-
-The global/EU CW700S is recognised as `isa.camera.700sa`. Xiaomi's
-[product specification](https://www.mi.com/global/product/xiaomi-outdoor-camera-cw700s/specs/)
-documents 2560x1440 H.265 video, and go2rtc's
-[camera compatibility list](https://github.com/AlexxIT/go2rtc/issues/1982)
-identifies the model as using CS2. The viewer keeps the ordinary MISS profile 2
-for **High** until a hardware sweep establishes the numeric profile map; every
-number remains available under **Override**.
-
-The settings panel has a dedicated map transcribed from the
-[700sa MIoT specification](https://home.miot-spec.com/spec/isa.camera.700sa).
-It includes the model's six night-vision modes, detection and tracking,
-supplementary light, siren, recording, storage and pan-and-tilt properties
-without showing the unrelated CW500-only lens switches.
-
-CW700S contains wide-angle and telephoto sensors, but Xiaomi documents them as
-one [hybrid-zoom view](https://www.mi.com/my/support/faq/details/KA-491388/)
-that switches focal length along a zoom axis. No public capture shows two
-independently selectable MISS channels, so the viewer deliberately offers one
-tile and does not reuse the CW500 packet-tag demultiplexer. The zoom-axis command
-itself is not implemented because its MISS payload is not public.
-
-No CW700S has been tested with this project yet. Streaming, audio profile, pan
-and tilt, presets and quality selection still need the same hardware acceptance
-passes used for the other models: `scripts/probe-quality.ps1`,
-`scripts/probe-audio.ps1`, `scripts/probe-ptz.ps1` and
-`scripts/probe-presets.ps1`.
-
-## Dual-lens sessions
-
-The CW500 accepts both `videoquality` and `videoquality2` in one video-start
-command. It then interleaves both HEVC feeds on the same media channel, and the
-bridge has to say which picture each packet belongs to before either tile
-decodes it.
-
-The camera answers that itself. Two bits of the flags word in every media header
-stay with a lens for as long as it streams and differ between the two, so the
-bridge learns the tag of the lens that is already streaming, enables the
-combined stream when the second lens joins, and from then on sends each packet
-to the tile whose tag it carries. Nothing is inferred, so no packet can land on
-the wrong tile.
-
-Only those two bits are compared, because a third one nearby follows the
-encoding rather than the lens: it is set for the 2560x1440 profiles and clear
-for the 640x360 substream. Overriding one tile's quality would otherwise make
-that lens stop matching itself.
-
-This used to be inferred from the sequence counters instead, on the reasoning
-that each lens's counter advances by one while the other is thousands away. It was
-right for almost every packet and wrong for a handful a minute, and a single
-misrouted keyframe leaves the wrong lens on screen until the next real one,
-which is what "the tiles are swapped, sometimes" turned out to be.
-`scripts/probe-lens-id.ps1` is the measurement: it captures each lens alone to
-establish which tag belongs to which, then checks that a combined session puts
-nothing but that lens's packets on its tile.
-
-The UI therefore still sees two independent stream handles and can decode or
-record each lens separately, while the camera sees only one peer-to-peer
-connection. This matters because Xiaomi dual-lens cameras allow only two live
-viewers: using two connections for the Windows tiles left no slot for Xiaomi
-Home. `scripts/probe-dual-session.ps1` captures the raw interleaving, and
-`scripts/verify-lenses.ps1` checks both decoded tiles against the shared remote
-endpoint.
-
-The Xiaomi Smart Camera C500 Dual (`mxiang.camera.c500os`) is provisionally
-routed through this same path. Its MIoT `Camera Index` entries describe Alexa
-and Google streaming services; they do not establish how local CS2 selects its
-video feeds. The dual-feed media headers still need hardware acceptance on this
-model.
-
-Dual-lens extends to the card, but not at the channel number the live stream
-uses. Both a MISS playback (`0x10D`) and an RDT file fetch (command 1) look the
-timestamp up in the requested *storage* channel's index, and the two numbering
-schemes are not the same: the second lens streams as channel 1 and records to
-channel 10.
-
-That is stated plainly in the firmware. `init_mi_local_storage` creates exactly
-two recording pipelines, `mi_local_storage_create(v_chn, a_chn)` as `(0, 4)` and
-`(10, 14)`, and gates them on the NVM keys `power_ptz` and `power_no_ptz` -- the
-motorised main lens and the fixed second one. Channel 1 is a slot the camera
-never allocates, so its index is empty; asking for it returns no bytes, which
-for a long time was read here as "the camera will not open that picture" rather
-than as "we asked for a channel that does not exist". Channel 10's index is a
-full fortnight, twenty thousand clips, exactly like channel 0's.
-
-The second lens is fetched as files rather than streamed. `0x10D` does accept
-it -- the camera answers `filefound` with `vchn: 10` -- but not dependably:
-four attempts against a CW500 gave one clean play, one `filefound` that then
-sent no frames, one unanswered request and one dropped session. RDT command 1
-answered every time with a complete MP4, so that is the path the second tile
-takes. View -> Camera SD card lists both tiles.
-
-Getting the playback request itself right matters as much as the channel. The
-firmware has two parsers for `0x10D`: without a `channel` key it reads
-`starttime`, `endtime`, `offset` and `speed` as plain numbers, and with one it
-requires all five to be arrays, walked together by index, every element an
-integer. It abandons the request at the first element that is not, without
-replying. This project used to array only `channel`, which is why naming a lens
-produced silence -- the same silence an unsupported command produces, which is
-what made the limitation look like the camera's.
-
-## Pan and tilt
-
-The camera is pointed over the same peer-to-peer connection the video arrives on,
-with MISS command `0x112`. Nothing documents its payload and go2rtc never sends
-the command, so the shape was found by trying candidates against a camera and
-watching where the lens ended up. What these models accept is
-`{"operation":N}`, where 1 and 2 pan and 3 and 4 tilt. The
-`{"direction":"left","speed":5}` form that other third-party projects send is
-accepted silently and does nothing at all.
-
-One command moves one fixed step and the motor stops on its own, so there is no
-stop command and holding a direction simply repeats the step. The camera reports
-where it ended up in its reply, which is how the mapping from each arrow to each
-motor was checked rather than assumed.
-
-`scripts/probe-ptz.ps1` does all of this against a live camera: `-Mode step`
-checks that every arrow moves the axis it claims, and the other modes are there
-for working out a model that does not respond to the payload above.
-
-## Known limitations
-
-- **A camera that is switched off cannot be found.** Discovery covers a camera
-  that moved, or that the cloud has no address for, but not one that is not on
-  the network. The log tells the two apart: it says so explicitly when other
-  devices answer the broadcast and the camera being opened does not.
-- **Only cameras on the same subnet work.** Xiaomi cameras refuse peer-to-peer
-  connections from another subnet, and the discovery broadcast does not cross
-  routers either. A VPN or a routed VLAN will not do.
-- **Pan and tilt moves in steps, not smoothly.** The camera only accepts "move
-  one step", so holding a direction repeats that step. How far one step goes is
-  the camera's decision and differs a lot between models: roughly 16 degrees on
-  a CW400 against under 2 on a CW500.
-- **Another client can take the motor.** With a second session open to the same
-  camera, from the Mi Home app for instance, motor commands are accepted and then
-  ignored. The picture keeps arriving, so this looks like broken pan and tilt
-  rather than a camera that is busy. The app will not run twice for the same
-  reason: launching it again brings the running copy to the front instead.
-- **CW300 support is provisional.** Stream and audio are confirmed against a
-  real global/EU CW300; its motor controls have not been exercised against
-  hardware here, and the China variant has had no hardware run of any kind.
-- **CW700S support is provisional.** Its model id, transport, codec and settings
-  layout come from public sources, but its stream, audio, quality and motor
-  controls have not been exercised against hardware here. The viewer exposes
-  its hybrid-zoom camera as one tile and cannot select the telephoto sensor yet.
-- **C302 pan and tilt are provisional.** Xiaomi identifies
-  `xiaomi.camera.c302o` as the C302, whose product specifications describe a
-  motorized pan axis. The viewer exposes the existing MISS `0x112` controls for
-  it, but that command has not been verified against C302 hardware.
-- **SD card playback cannot pause, and cannot seek inside a clip.** The camera
-  streams a recording in real time. The bar under the picture and the arrow keys
-  jump to another clip's start; playing from a moment part-way through a clip
-  still means playing that clip from its beginning.
-- **SD card playback is limited to the CW400, C400, C301, C701, the CW500 and
-  the global CW300.** The requests came from the CW400 and CW500 boards'
-  firmware, and the CW300, C301 and C701 were confirmed by running them against
-  real hardware. C400 (`chuangmi.camera.039a04`) is included by the current
-  build, but its hardware coverage is model-specific. The China CW300
-  (`moc001`) and other models are greyed out in the menu rather than offered
-  and left blank.
-- **C301 downloads may be limited by the camera rather than the link.** Its RDT
-  transfer measured 1.1–2.3 MB/s on the one local network tested, well below
-  what that link can carry. Whether the cap is firmware, SD-card read speed or
-  RDT pacing has not been established. A C701 reached 2.4–3.7 MB/s on the same
-  link, which makes a C301-specific limit likely. Playback is streamed at real
-  time and cannot go faster.
-- **A CW500's second lens plays from downloaded files, so it is not instant.**
-  The camera streams that picture only intermittently; it sends the file every
-  time. Each minute is fetched before it plays, and the next is fetched while
-  the current one runs, so the wait is at the start rather than between clips.
-- Cameras negotiating a transport other than CS2 (older TUTK-based models) are
-  rejected with a clear message rather than silently failing.
-- Audio is mono, and playing it is one-way. There is no talkback.
-
-## Privacy
-
-This program transfers information to networked systems only as needed to do what
-it was asked to do, and only to systems you choose:
-
-- Signing in, listing your cameras and reading or writing camera settings go to
-  **Xiaomi's servers**, in the region you select. Your Mi account credentials and
-  your camera data are handled by Xiaomi under
-  [their privacy policy](https://privacy.mi.com/all/en_US), not by this project.
-- Video and audio travel **directly between your cameras and your PC** over the
-  local network.
-- There is no telemetry or crash reporting. By default, the app contacts GitHub
-  after launch to check for a newer stable release; this check can be disabled
-  in **File -> Configuration**. Only release metadata is requested, and the
-  application package is downloaded from GitHub after you explicitly confirm.
-- Your account token is stored on your PC only, encrypted with DPAPI so that it
-  cannot be read by another Windows account. Recordings are written where you tell
-  the app to write them and are never uploaded.
-
-## Credits and licensing
-
-The Xiaomi protocol implementation is derived from
-[go2rtc](https://github.com/AlexxIT/go2rtc) by Alexey Khit, under the MIT
-license. This project would not exist without that reverse-engineering work.
-
-See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list of
-dependencies and their licenses.
-
-This project is not affiliated with, endorsed by, or supported by Xiaomi.
+本项目为独立开源项目，与小米公司无任何隶属、背书或官方支持关系。

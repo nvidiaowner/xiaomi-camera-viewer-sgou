@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Checks for a stable release and performs a confirmed portable update.
 .DESCRIPTION
@@ -26,9 +26,17 @@ function ConvertTo-UpdateVersion([string]$Text) {
 }
 
 function Get-UpdateRelease([string]$TargetArchitecture) {
-    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/lubos-hnanicek/xiaomi-camera-viewer/releases/latest' `
-        -Headers @{ Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' } `
-        -UserAgent 'XiaomiViewer-Update' -TimeoutSec 30
+    try {
+        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/nvidiaowner/xiaomi-camera-viewer-sgou/releases/latest' `
+            -Headers @{ Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' } `
+            -UserAgent 'XiaomiViewer-Update' -TimeoutSec 30
+    } catch {
+        $response = $_.Exception.Response
+        if ($null -ne $response -and [int]$response.StatusCode -eq 404) {
+            return $null
+        }
+        throw
+    }
     if ($release.draft -ne $false -or $release.prerelease -ne $false) {
         throw 'GitHub did not return a stable published release.'
     }
@@ -37,7 +45,7 @@ function Get-UpdateRelease([string]$TargetArchitecture) {
     $assets = @($release.assets | Where-Object { $_.name -ceq $name })
     if ($assets.Count -ne 1) { throw "This release does not contain exactly one $name package." }
     $asset = $assets[0]
-    $url = "https://github.com/lubos-hnanicek/xiaomi-camera-viewer/releases/download/v$version/$name"
+    $url = "https://github.com/nvidiaowner/xiaomi-camera-viewer-sgou/releases/download/v$version/$name"
     if ($asset.browser_download_url -cne $url -or $asset.state -ne 'uploaded') {
         throw 'The release package has an unexpected download URL or is not fully uploaded.'
     }
@@ -240,6 +248,10 @@ function Invoke-ProgramUpdate {
         $current = ConvertTo-UpdateVersion $CurrentVersion
         $release = Get-UpdateRelease $Architecture
         Test-UpdateCancellation
+        if ($null -eq $release) {
+            Write-UpdateStatus 'up_to_date' 'You are running the latest version'
+            return
+        }
         $script:UpdateStatus.version = $release.Version
         $script:UpdateStatus.changelog = $release.Changelog
         $script:UpdateStatus.total = $release.Size

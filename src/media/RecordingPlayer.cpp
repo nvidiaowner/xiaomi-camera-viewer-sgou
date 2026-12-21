@@ -7,6 +7,7 @@
 #include <limits>
 #include <string_view>
 
+#include "app/I18n.h"
 #include "app/Log.h"
 
 extern "C" {
@@ -71,14 +72,14 @@ bool RecordingPlayer::open(const std::filesystem::path& path, D3D11Context& gpu,
     AVFormatContext* opened = nullptr;
     const std::string target = utf8Of(path);
     if (const int rc = avformat_open_input(&opened, target.c_str(), nullptr, nullptr); rc < 0) {
-        error = "could not open the recording: " + avError(rc);
+        error = i18n::trFmt("could not open the recording: {}", avError(rc));
         return false;
     }
     format_ = opened;
     format_->flags |= AVFMT_FLAG_FAST_SEEK;
 
     if (const int rc = avformat_find_stream_info(format_, nullptr); rc < 0) {
-        error = "could not read the recording's tracks: " + avError(rc);
+        error = i18n::trFmt("could not read the recording's tracks: {}", avError(rc));
         close();
         return false;
     }
@@ -137,7 +138,7 @@ bool RecordingPlayer::open(const std::filesystem::path& path, D3D11Context& gpu,
     }
 
     if (video_.empty()) {
-        error = "the recording has no supported H.264 or H.265 video tracks";
+        error = i18n::tr("the recording has no supported H.264 or H.265 video tracks");
         close();
         return false;
     }
@@ -174,7 +175,7 @@ bool RecordingPlayer::open(const std::filesystem::path& path, D3D11Context& gpu,
             std::scoped_lock lock(controlMutex_);
             workerAlive_ = false;
         }
-        error = std::string("could not start the playback thread: ") + exception.what();
+        error = i18n::trFmt("could not start the playback thread: {}", exception.what());
         close();
         return false;
     }
@@ -349,7 +350,7 @@ const VideoFrameTexture* RecordingPlayer::texture(size_t track) const {
 void RecordingPlayer::run() {
     AVPacket* packet = av_packet_alloc();
     if (packet == nullptr) {
-        setError("could not allocate a playback packet");
+        setError(i18n::tr("could not allocate a playback packet"));
         return;
     }
 
@@ -428,7 +429,7 @@ void RecordingPlayer::run() {
                 continue;
             }
             if (rc < 0) {
-                setError("could not read the recording: " + avError(rc));
+                setError(i18n::trFmt("could not read the recording: {}", avError(rc)));
                 break;
             }
             havePacket = true;
@@ -472,7 +473,7 @@ void RecordingPlayer::run() {
                     storeFrame(track, frame);
                     completePrerollTrack(track);
                 })) {
-                setError(std::format("{} could not be decoded", video_[track]->info.title));
+                setError(i18n::trFmt("{} could not be decoded", video_[track]->info.title));
                 break;
             }
         } else if (selectedAudio && shouldPlay) {
@@ -481,7 +482,7 @@ void RecordingPlayer::run() {
                         audio_->submit(frame);
                     }
                 })) {
-                setError("the selected audio track could not be decoded");
+                setError(i18n::tr("the selected audio track could not be decoded"));
                 break;
             }
         }
@@ -592,7 +593,7 @@ bool RecordingPlayer::applySeek(int64_t positionMs, std::string& error) {
                                 std::numeric_limits<int64_t>::max(), AVSEEK_FLAG_BACKWARD);
     }
     if (rc < 0) {
-        error = "could not seek in the recording: " + avError(rc);
+        error = i18n::trFmt("could not seek in the recording: {}", avError(rc));
         return false;
     }
 

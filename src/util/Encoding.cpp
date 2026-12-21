@@ -8,6 +8,21 @@
 
 namespace xv::encoding {
 
+std::wstring utf8ToWide(std::string_view value) {
+    if (value.empty()) {
+        return {};
+    }
+    const int size = ::MultiByteToWideChar(CP_UTF8, 0, value.data(),
+                                           static_cast<int>(value.size()), nullptr, 0);
+    if (size <= 0) {
+        return {};
+    }
+    std::wstring result(static_cast<size_t>(size), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), result.data(),
+                          size);
+    return result;
+}
+
 std::wstring quoteArgument(const std::wstring& value) {
     std::wstring result = L"\"";
     size_t backslashes = 0;

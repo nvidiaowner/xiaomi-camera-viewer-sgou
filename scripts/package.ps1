@@ -112,6 +112,7 @@ if ($Stage) {
     Copy-Item (Join-Path $OutputDir 'XiaomiViewerUpdater.exe') $StageDir
     Copy-Item (Join-Path $OutputDir '*.dll') $StageDir -ErrorAction SilentlyContinue
     Copy-Item (Join-Path $OutputDir 'ProggyVector-Regular.ttf') $StageDir
+    Copy-Item (Join-Path $OutputDir 'i18n-*.json') $StageDir -ErrorAction SilentlyContinue
     Copy-Item (Join-Path $PSScriptRoot 'collect-camera-diagnostics.ps1') $StageDir
     Copy-Item (Join-Path $PSScriptRoot 'update-program.ps1') $StageDir
     Copy-Item (Join-Path $RepoRoot 'docs\camera-diagnostics.md') $StageDir

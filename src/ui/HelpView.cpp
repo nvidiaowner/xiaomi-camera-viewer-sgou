@@ -12,6 +12,7 @@
 #include <span>
 
 #include "app/App.h"
+#include "app/I18n.h"
 #include "app/Theme.h"
 #include "app/Version.h"
 #include "bridge/Bridge.h"
@@ -36,9 +37,9 @@ void bindings(const char* id, std::span<const Binding> rows) {
     for (const Binding& row : rows) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        ImGui::TextColored(theme::kAccent, "%s", row.input);
+        ImGui::TextColored(theme::kAccent, "%s", i18n::tr(row.input));
         ImGui::TableSetColumnIndex(1);
-        ImGui::TextWrapped("%s", row.effect);
+        ImGui::TextWrapped("%s", i18n::tr(row.effect));
     }
 
     ImGui::EndTable();
@@ -46,23 +47,27 @@ void bindings(const char* id, std::span<const Binding> rows) {
 }
 
 void paragraph(const char* text) {
-    ImGui::TextWrapped("%s", text);
+    ImGui::TextWrapped("%s", i18n::tr(text));
     ImGui::Dummy(ImVec2(0, 8));
 }
 
 void bullet(const char* text) {
     ImGui::Bullet();
     ImGui::SameLine();
-    ImGui::TextWrapped("%s", text);
+    ImGui::TextWrapped("%s", i18n::tr(text));
 }
 
 // A note in the muted colour, for the exceptions that would otherwise read as
 // part of the instruction above them.
 void aside(const char* text) {
     ImGui::PushStyleColor(ImGuiCol_Text, theme::kMuted);
-    ImGui::TextWrapped("%s", text);
+    ImGui::TextWrapped("%s", i18n::tr(text));
     ImGui::PopStyleColor();
     ImGui::Dummy(ImVec2(0, 8));
+}
+
+void heading(const char* text) {
+    ImGui::SeparatorText(i18n::tr(text));
 }
 
 void drawGettingStarted() {
@@ -74,7 +79,7 @@ void drawGettingStarted() {
               "offers each of its lenses separately. The grid starts streaming as soon as a "
               "camera is added, and picks it up again by itself every time the app starts.");
 
-    ImGui::SeparatorText("Where the picture comes from");
+    heading("Where the picture comes from");
 
     paragraph("Video and sound travel straight from the camera to this PC over the local network. "
               "Xiaomi's cloud is only used to sign in, list the devices, exchange the per-session "
@@ -83,7 +88,7 @@ void drawGettingStarted() {
               "peer-to-peer connections from anywhere else, and the discovery broadcast does not "
               "cross routers. A VPN or a routed VLAN will not do.");
 
-    ImGui::SeparatorText("Around the window");
+    heading("Around the window");
 
     paragraph("There is no Windows title bar. The menu bar is the title bar, with minimize, "
               "maximize and close at its right end, and dragging the empty part of it moves the "
@@ -101,7 +106,7 @@ void drawGettingStarted() {
 }
 
 void drawControls() {
-    ImGui::SeparatorText("Keyboard: the live grid");
+    heading("Keyboard: the live grid");
 
     static constexpr std::array kGridKeys{
         Binding{"Tab / Shift+Tab", "Select the next or the previous camera, wrapping around"},
@@ -120,7 +125,7 @@ void drawControls() {
           "the tiles here rather than the toolbar. They stand down while a text field has the "
           "keyboard or a dropdown is open, and they do nothing on the other screens.");
 
-    ImGui::SeparatorText("Keyboard: recording playback");
+    heading("Keyboard: recording playback");
 
     static constexpr std::array kPlaybackKeys{
         Binding{"Space", "Play or pause"},
@@ -131,7 +136,7 @@ void drawControls() {
     };
     bindings("##playbackkeys", kPlaybackKeys);
 
-    ImGui::SeparatorText("Keyboard: the camera's SD card");
+    heading("Keyboard: the camera's SD card");
 
     static constexpr std::array kSdKeys{
         Binding{"Left / Right", "Play the previous or next clip"},
@@ -139,7 +144,7 @@ void drawControls() {
     };
     bindings("##sdkeys", kSdKeys);
 
-    ImGui::SeparatorText("Keyboard: anywhere");
+    heading("Keyboard: anywhere");
 
     static constexpr std::array kGlobalKeys{
         Binding{"F1", "Open or close this help"},
@@ -157,7 +162,7 @@ void drawControls() {
     aside("On the login, Cameras and Settings screens, Tab and Shift+Tab move between the fields "
           "and Space or Enter presses whatever is focused.");
 
-    ImGui::SeparatorText("Mouse: live grid, recording playback and the SD card picture");
+    heading("Mouse: live grid, recording playback and the SD card picture");
 
     static constexpr std::array kGridMouse{
         Binding{"Left click a tile", "Select that camera or recording track"},
@@ -173,7 +178,7 @@ void drawControls() {
           "it off; the right button then only selects the tile. The same hold-to-magnify works on "
           "a camera's SD card picture.");
 
-    ImGui::SeparatorText("Mouse: the control pad");
+    heading("Mouse: the control pad");
 
     static constexpr std::array kPadMouse{
         Binding{"Hold an arrow", "Repeat a pan or tilt step for as long as it is held"},
@@ -188,7 +193,7 @@ void drawControls() {
           "without covering the picture. A camera that does not offer one of these settings does "
           "not show its button.");
 
-    ImGui::SeparatorText("Mouse: the window");
+    heading("Mouse: the window");
 
     static constexpr std::array kWindowMouse{
         Binding{"Drag the empty menu bar", "Move the window"},
@@ -200,7 +205,7 @@ void drawControls() {
 }
 
 void drawRecordingAndSound() {
-    ImGui::SeparatorText("Recording");
+    heading("Recording");
 
     paragraph("R, or Record on the pad, writes the selected camera's stream to a Matroska file in "
               "Videos\\XiaomiViewer. Streams -> Open recordings folder goes there; File > "
@@ -233,7 +238,7 @@ void drawRecordingAndSound() {
            "before the camera's first audio packet arrives is video only.");
     ImGui::Dummy(ImVec2(0, 8));
 
-    ImGui::SeparatorText("The camera's own SD card");
+    heading("The camera's own SD card");
 
     paragraph("View -> Camera SD card plays what is on the card inside a camera, without Mi Home. "
               "Pick a day, an hour and a clip; the camera plays that clip and carries on through "
@@ -271,7 +276,7 @@ void drawRecordingAndSound() {
           "camera stored them, into the same folder as live recordings.");
     ImGui::Dummy(ImVec2(0, 8));
 
-    ImGui::SeparatorText("Listening");
+    heading("Listening");
 
     paragraph("A, or Listen on the pad, plays the selected camera's microphone. One camera is "
               "audible at a time: pressing A on another moves the sound rather than adding to it, "
@@ -284,7 +289,7 @@ void drawRecordingAndSound() {
 }
 
 void drawCameras() {
-    ImGui::SeparatorText("The Cameras screen");
+    heading("The Cameras screen");
 
     paragraph("Refresh from account lists what the account can see. Adding a camera puts a tile on "
               "the grid and starts streaming it; removing one takes the tile away and leaves the "
@@ -306,7 +311,7 @@ void drawCameras() {
     aside("Transport can be forced to UDP or TCP for a network that mishandles one of them. Auto "
           "prefers UDP for HLC7; an explicit choice wins.");
 
-    ImGui::SeparatorText("The Settings screen");
+    heading("The Settings screen");
 
     paragraph("What is shown here is the camera's own MIoT specification: night vision, HDR, image "
               "flip, motion detection and its sensitivity, tracking, the fill light, the siren, "
@@ -319,7 +324,7 @@ void drawCameras() {
     aside("Refresh reads it all again. Actions that cannot be undone, such as formatting the SD "
           "card, ask first.");
 
-    ImGui::SeparatorText("The grid");
+    heading("The grid");
 
     paragraph("Layout picks 1, 4 or 9 tiles, or Auto, which fits the cameras that are configured. "
               "In a fixed layout too small for the list, the cameras that do not fit are not drawn "
@@ -331,7 +336,7 @@ void drawCameras() {
 }
 
 void drawTroubleshooting(App& app) {
-    ImGui::SeparatorText("Nothing connects at all");
+    heading("Nothing connects at all");
 
     paragraph("Windows Firewall has to let this app receive UDP. Discovery and the handshake both "
               "send from an ephemeral port and get their answer from a different port on the "
@@ -343,7 +348,7 @@ void drawTroubleshooting(App& app) {
               "dismissed, Windows recorded the refusal as a block rule, and a block rule beats an "
               "allow rule added afterwards, so that one has to be deleted first.");
 
-    ImGui::SeparatorText("One camera will not connect");
+    heading("One camera will not connect");
 
     bullet("The log tells a camera that is switched off from replies being dropped: nothing "
            "answering at all reads as nothing on the subnet answering, while a camera that has "
@@ -353,7 +358,7 @@ void drawTroubleshooting(App& app) {
            "so, rather than failing silently.");
     ImGui::Dummy(ImVec2(0, 8));
 
-    ImGui::SeparatorText("The camera will not move");
+    heading("The camera will not move");
 
     paragraph("With another session open to the same camera, the Mi Home app for instance, motor "
               "commands are accepted and then ignored. The picture keeps arriving, so this looks "
@@ -363,13 +368,13 @@ void drawTroubleshooting(App& app) {
           "goes is the camera's decision: roughly 16 degrees on a CW400 against under 2 on a "
           "CW500. On a dual-lens camera only the primary lens has a motor.");
 
-    ImGui::SeparatorText("The device list is empty");
+    heading("The device list is empty");
 
     paragraph("Almost always the wrong region. Xiaomi keeps accounts in per-region shards and "
               "answers a query to the wrong one with an empty list rather than an error, so pick "
               "the region the Mi Home app uses and refresh again.");
 
-    ImGui::SeparatorText("Where to look");
+    heading("Where to look");
 
     paragraph("View -> Log shows what the app is doing as it happens, and the same lines are "
               "written to xiaomi-viewer.log in %APPDATA%\\XiaomiViewer, beside config.json. That "
@@ -382,18 +387,18 @@ void drawTroubleshooting(App& app) {
               "and is available even before signing in. It is off by default, and your "
               "choice is remembered on the next launch.");
 
-    if (ImGui::Button("Open configuration folder", ImVec2(230, 0))) {
+    if (ImGui::Button(i18n::tr("Open configuration folder"), ImVec2(230, 0))) {
         ::ShellExecuteW(nullptr, L"open", AppConfig::directory().c_str(), nullptr, nullptr,
                         SW_SHOWNORMAL);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Open recordings folder", ImVec2(230, 0))) {
+    if (ImGui::Button(i18n::tr("Open recordings folder"), ImVec2(230, 0))) {
         app.openRecordingsFolder();
     }
 }
 
 void drawDiagnosticsHelp(App& app) {
-    ImGui::SeparatorText("Collecting for an unsupported camera");
+    heading("Collecting for an unsupported camera");
     paragraph("Help -> Camera diagnostics opens the camera list from the signed-in Xiaomi account, "
               "including unsupported models and cameras not added to the grid. Refresh the list, "
               "select a camera and choose Collect diagnostics. The region must match Mi Home.");
@@ -402,12 +407,12 @@ void drawDiagnosticsHelp(App& app) {
               "selected camera and close SD playback before collecting. Cancellation waits for "
               "the current network request to finish. Closing this app also requests cancellation.");
     ImGui::BeginDisabled(!app.signedIn());
-    if (ImGui::Button("Open camera diagnostics")) {
+    if (ImGui::Button(i18n::tr("Open camera diagnostics"))) {
         app.openCameraDiagnostics();
     }
     ImGui::EndDisabled();
 
-    ImGui::SeparatorText("Privacy and sharing");
+    heading("Privacy and sharing");
     paragraph("The ZIP contains model/specification data, read-only property results, transport "
               "negotiation, command/RDT observations and bounded media headers. It does not "
               "contain the configuration, account credentials, session keys or video/audio payloads. "
@@ -419,7 +424,7 @@ void drawDiagnosticsHelp(App& app) {
     paragraph("Open bundle folder after collection, fill in owner-report.txt, and re-zip the folder "
               "to include the edits. Reports are stored under %APPDATA%\\XiaomiViewer\\Diagnostics. "
               "A partial report is useful even when the camera cannot connect.");
-    ImGui::SeparatorText("When more evidence is needed");
+    heading("When more evidence is needed");
     paragraph("This is a viewer-side capture, not a PCAP of Mi Home. A different transport, "
               "undecodable framing or a missing reply may need an official firmware image, an "
               "authorised plugin package or a focused owner-controlled phone/network capture. "
@@ -429,21 +434,28 @@ void drawDiagnosticsHelp(App& app) {
 }
 
 void drawAbout() {
-    ImGui::SeparatorText("Xiaomi Camera Viewer");
+    heading("Xiaomi Camera Viewer");
 
-    ImGui::Text("Version %s", XV_VERSION);
-    ImGui::Text("Architecture %s", XV_ARCHITECTURE);
-    ImGui::Text("Commit %s", XV_GIT_COMMIT);
-    ImGui::TextColored(theme::kMuted, "Bridge %s", Bridge::instance().version().c_str());
+    ImGui::Text("%s %s", i18n::tr("Version"), XV_VERSION);
+    ImGui::Text("%s %s", i18n::tr("Architecture"), XV_ARCHITECTURE);
+    ImGui::Text("%s %s", i18n::tr("Commit"), XV_GIT_COMMIT);
+    ImGui::TextColored(theme::kMuted, "%s %s", i18n::tr("Bridge"),
+                       Bridge::instance().version().c_str());
     ImGui::TextColored(theme::kMuted, "Dear ImGui %s", ImGui::GetVersion());
-    ImGui::TextLinkOpenURL("GitHub project", "https://github.com/lubos-hnanicek/xiaomi-camera-viewer");
+    ImGui::TextLinkOpenURL(i18n::tr("GitHub project"),
+                           "https://github.com/nvidiaowner/xiaomi-camera-viewer-sgou");
+    ImGui::SameLine();
+    ImGui::TextColored(theme::kMuted, "|");
+    ImGui::SameLine();
+    ImGui::TextLinkOpenURL(i18n::tr("Upstream project"),
+                           "https://github.com/lubos-hnanicek/xiaomi-camera-viewer");
     ImGui::Dummy(ImVec2(0, 10));
 
     paragraph("A native Windows viewer for Xiaomi CW400 and CW500 cameras, with provisional "
               "support for the CW300, C301, C701 and CW700S. One executable, no Docker, no WSL, no "
               "browser.");
 
-    ImGui::SeparatorText("Privacy");
+    heading("Privacy");
 
     bullet("Signing in, listing cameras and reading or writing settings go to Xiaomi's servers in "
            "the region you pick, and are handled by Xiaomi under their privacy policy.");
@@ -456,7 +468,7 @@ void drawAbout() {
            "so another account cannot read it.");
     ImGui::Dummy(ImVec2(0, 10));
 
-    ImGui::SeparatorText("Credits");
+    heading("Credits");
 
     paragraph("The Xiaomi protocol implementation is derived from go2rtc by Alexey Khit, under the "
               "MIT license. This project would not exist without that reverse-engineering work. "
@@ -467,7 +479,7 @@ void drawAbout() {
     ImGui::SameLine();
     ImGui::TextColored(theme::kMuted, "|");
     ImGui::SameLine();
-    ImGui::TextLinkOpenURL("Xiaomi's privacy policy", "https://privacy.mi.com/all/en_US");
+    ImGui::TextLinkOpenURL(i18n::tr("Xiaomi's privacy policy"), "https://privacy.mi.com/all/en_US");
     ImGui::Dummy(ImVec2(0, 10));
 
     aside("Not affiliated with, endorsed by, or supported by Xiaomi.");
@@ -487,7 +499,7 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
     ImGui::SetNextWindowSizeConstraints(ImVec2(unit * 34.0f, unit * 24.0f),
                                         ImVec2(FLT_MAX, FLT_MAX));
 
-    if (!ImGui::Begin("Help", &open)) {
+    if (!ImGui::Begin(i18n::trId("Help", "Help").c_str(), &open)) {
         ImGui::End();
         return;
     }
@@ -506,7 +518,8 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
     };
 
     if (ImGui::BeginTabBar("##helptabs", ImGuiTabBarFlags_None)) {
-        if (ImGui::BeginTabItem(kHelpTabStart, nullptr, flagsFor(kHelpTabStart))) {
+        if (ImGui::BeginTabItem(i18n::trId(kHelpTabStart, kHelpTabStart).c_str(), nullptr,
+                                flagsFor(kHelpTabStart))) {
             if (page("##start")) {
                 drawGettingStarted();
             }
@@ -514,7 +527,8 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem(kHelpTabControls, nullptr, flagsFor(kHelpTabControls))) {
+        if (ImGui::BeginTabItem(i18n::trId(kHelpTabControls, kHelpTabControls).c_str(), nullptr,
+                                flagsFor(kHelpTabControls))) {
             if (page("##controls")) {
                 drawControls();
             }
@@ -522,7 +536,8 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem(kHelpTabRecording, nullptr, flagsFor(kHelpTabRecording))) {
+        if (ImGui::BeginTabItem(i18n::trId(kHelpTabRecording, kHelpTabRecording).c_str(), nullptr,
+                                flagsFor(kHelpTabRecording))) {
             if (page("##recording")) {
                 drawRecordingAndSound();
             }
@@ -530,7 +545,8 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem(kHelpTabCameras, nullptr, flagsFor(kHelpTabCameras))) {
+        if (ImGui::BeginTabItem(i18n::trId(kHelpTabCameras, kHelpTabCameras).c_str(), nullptr,
+                                flagsFor(kHelpTabCameras))) {
             if (page("##cameras")) {
                 drawCameras();
             }
@@ -538,7 +554,8 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem(kHelpTabTrouble, nullptr, flagsFor(kHelpTabTrouble))) {
+        if (ImGui::BeginTabItem(i18n::trId(kHelpTabTrouble, kHelpTabTrouble).c_str(), nullptr,
+                                flagsFor(kHelpTabTrouble))) {
             if (page("##trouble")) {
                 drawTroubleshooting(app);
             }
@@ -546,7 +563,8 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem(kHelpTabDiagnostics, nullptr, flagsFor(kHelpTabDiagnostics))) {
+        if (ImGui::BeginTabItem(i18n::trId(kHelpTabDiagnostics, kHelpTabDiagnostics).c_str(),
+                                nullptr, flagsFor(kHelpTabDiagnostics))) {
             if (page("##diagnosticshelp")) {
                 drawDiagnosticsHelp(app);
             }
@@ -554,7 +572,8 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem(kHelpTabAbout, nullptr, flagsFor(kHelpTabAbout))) {
+        if (ImGui::BeginTabItem(i18n::trId(kHelpTabAbout, kHelpTabAbout).c_str(), nullptr,
+                                flagsFor(kHelpTabAbout))) {
             if (page("##about")) {
                 drawAbout();
             }
@@ -573,8 +592,9 @@ void drawProgramUpdateDialog(App& app, bool& open) {
     auto& update = app.programUpdate();
     const auto& status = update.status();
     using State = ProgramUpdate::State;
-    if (!ImGui::IsPopupOpen("Program update")) {
-        ImGui::OpenPopup("Program update");
+    const std::string popupTitle = i18n::trId("Program update", "ProgramUpdate");
+    if (!ImGui::IsPopupOpen(popupTitle.c_str())) {
+        ImGui::OpenPopup(popupTitle.c_str());
     }
     const float unit = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Appearing,
@@ -582,35 +602,40 @@ void drawProgramUpdateDialog(App& app, bool& open) {
     ImGui::SetNextWindowSize(ImVec2(unit * 48, unit * 30), ImGuiCond_Appearing);
     ImGui::SetNextWindowSizeConstraints(ImVec2(unit * 48, unit * 30),
                                         ImVec2(unit * 48, unit * 30));
-    if (!ImGui::BeginPopupModal("Program update", nullptr, ImGuiWindowFlags_NoResize)) {
+    if (!ImGui::BeginPopupModal(popupTitle.c_str(), nullptr, ImGuiWindowFlags_NoResize)) {
         return;
     }
-    ImGui::Text("Installed version: %s (%s)", XV_VERSION, XV_ARCHITECTURE);
+    ImGui::TextUnformatted(
+        i18n::trFmt("Installed version: {} ({})", XV_VERSION, XV_ARCHITECTURE).c_str());
     if (!status.version.empty()) {
-        ImGui::Text("Latest stable version: %s", status.version.c_str());
+        ImGui::TextUnformatted(i18n::trFmt("Latest stable version: {}", status.version).c_str());
     }
     if (status.state == State::Available) {
-        ImGui::SeparatorText("Changelog");
+        heading("Changelog");
         if (ImGui::BeginChild("##updatechangelog", ImVec2(0, unit * 17), ImGuiChildFlags_Borders)) {
             ImGui::TextWrapped("%s", status.changelog.empty() ?
-                "This release has no changelog." : status.changelog.c_str());
+                i18n::tr("This release has no changelog.") : status.changelog.c_str());
         }
         ImGui::EndChild();
-        ImGui::TextWrapped("Download %s and update this application folder? The viewer will close "
-                           "and restart, stopping active recordings. Your account, settings and "
-                           "recordings are preserved.", ui::humanBytes(status.total).c_str());
-        if (ImGui::Button("Download and update")) {
+        ImGui::TextWrapped(
+            "%s",
+            i18n::trFmt("Download {} and update this application folder? The viewer will close "
+                        "and restart, stopping active recordings. Your account, settings and "
+                        "recordings are preserved.",
+                        ui::humanBytes(status.total))
+                .c_str());
+        if (ImGui::Button(i18n::tr("Download and update"))) {
             update.confirm();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Not now")) {
+        if (ImGui::Button(i18n::tr("Not now"))) {
             update.cancel();
             open = false;
             ImGui::CloseCurrentPopup();
         }
     } else if (status.state == State::Checking || status.state == State::Downloading ||
                status.state == State::Ready || status.state == State::Installing) {
-        ImGui::TextWrapped("%s", status.step.c_str());
+        ImGui::TextWrapped("%s", i18n::tr(status.step.c_str()));
         const float progress = status.state == State::Checking || status.total == 0 ?
             -static_cast<float>(ImGui::GetTime()) :
             static_cast<float>(static_cast<double>(status.downloaded) / static_cast<double>(status.total));
@@ -620,7 +645,7 @@ void drawProgramUpdateDialog(App& app, bool& open) {
                         ui::humanBytes(status.total).c_str());
         }
         ImGui::BeginDisabled(status.state == State::Installing);
-        if (ImGui::Button("Cancel")) {
+        if (ImGui::Button(i18n::tr("Cancel"))) {
             update.cancel();
             open = false;
             ImGui::CloseCurrentPopup();
@@ -629,12 +654,12 @@ void drawProgramUpdateDialog(App& app, bool& open) {
     } else {
         if (status.state == State::Failed) {
             ImGui::PushStyleColor(ImGuiCol_Text, theme::kFailed);
-            ImGui::TextWrapped("%s", status.error.c_str());
+            ImGui::TextWrapped("%s", i18n::tr(status.error.c_str()));
             ImGui::PopStyleColor();
         } else {
-            ImGui::TextWrapped("%s", status.step.c_str());
+            ImGui::TextWrapped("%s", i18n::tr(status.step.c_str()));
         }
-        if (ImGui::Button("Close")) {
+        if (ImGui::Button(i18n::tr("Close"))) {
             open = false;
             ImGui::CloseCurrentPopup();
         }

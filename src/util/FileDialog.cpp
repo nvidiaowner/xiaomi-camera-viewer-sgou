@@ -5,6 +5,9 @@
 
 #include <format>
 
+#include "app/I18n.h"
+#include "util/Encoding.h"
+
 namespace xv {
 namespace {
 
@@ -23,17 +26,20 @@ std::optional<std::filesystem::path> chooseRecordingFile(
         ::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                            IID_PPV_ARGS(dialog.GetAddressOf()));
     if (FAILED(result)) {
-        error = "could not create the file picker: " + hresult(result);
+        error = i18n::trFmt("could not create the file picker: {}", hresult(result));
         return std::nullopt;
     }
 
-    constexpr COMDLG_FILTERSPEC filters[] = {
-        {L"Matroska recordings (*.mkv)", L"*.mkv"},
-        {L"All files (*.*)", L"*.*"},
+    const std::wstring mkvFilter = encoding::utf8ToWide(i18n::tr("Matroska recordings (*.mkv)"));
+    const std::wstring allFilter = encoding::utf8ToWide(i18n::tr("All files (*.*)"));
+    const COMDLG_FILTERSPEC filters[] = {
+        {mkvFilter.c_str(), L"*.mkv"},
+        {allFilter.c_str(), L"*.*"},
     };
     dialog->SetFileTypes(static_cast<UINT>(std::size(filters)), filters);
     dialog->SetFileTypeIndex(1);
-    dialog->SetTitle(L"Open Xiaomi Viewer recording");
+    const std::wstring title = encoding::utf8ToWide(i18n::tr("Open Xiaomi Viewer recording"));
+    dialog->SetTitle(title.c_str());
 
     ComPtr<IShellItem> folder;
     if (!initialDirectory.empty() &&
@@ -92,7 +98,8 @@ std::optional<std::filesystem::path> chooseRecordingDirectory(
         error = "could not configure the folder picker: " + hresult(result);
         return std::nullopt;
     }
-    dialog->SetTitle(L"Choose recording folder");
+    const std::wstring title = encoding::utf8ToWide(i18n::tr("Choose recording folder"));
+    dialog->SetTitle(title.c_str());
 
     ComPtr<IShellItem> folder;
     if (!initialDirectory.empty() &&

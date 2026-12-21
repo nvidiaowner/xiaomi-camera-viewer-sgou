@@ -4,6 +4,7 @@
 #include <exception>
 #include <format>
 
+#include "app/I18n.h"
 #include "app/Log.h"
 #include "media/AudioFormat.h"
 
@@ -28,7 +29,7 @@ bool GlobalRecorder::start(const std::filesystem::path& directory,
     stop();
 
     if (participants.empty()) {
-        error = "no live cameras are available to record";
+        error = i18n::tr("no live cameras are available to record");
         return false;
     }
 
@@ -36,15 +37,15 @@ bool GlobalRecorder::start(const std::filesystem::path& directory,
     std::unordered_set<std::string> audioSources;
     for (const Participant& participant : participants) {
         if (participant.videoId.empty() || participant.sourceId.empty()) {
-            error = "a recording participant has no stable identity";
+            error = i18n::tr("a recording participant has no stable identity");
             return false;
         }
         if (!videoIds.insert(participant.videoId).second) {
-            error = "the same live view was added to the recording twice";
+            error = i18n::tr("the same live view was added to the recording twice");
             return false;
         }
         if (participant.audioOwner && !audioSources.insert(participant.sourceId).second) {
-            error = "a physical camera was assigned more than one audio track";
+            error = i18n::tr("a physical camera was assigned more than one audio track");
             return false;
         }
     }
@@ -341,7 +342,7 @@ bool GlobalRecorder::process(Event event, std::string& error) {
             }
             if (event.codec != source->second.audio.codec ||
                 event.sampleRate != source->second.audio.sampleRate) {
-                error = std::format("{} changed audio format during the global recording",
+                error = i18n::trFmt("{} changed audio format during the global recording",
                                     source->second.title);
                 return false;
             }
@@ -508,7 +509,7 @@ bool GlobalRecorder::writeVideo(const Event& event, std::string& error) {
 
     if (event.codec != video.spec.codec || event.width != video.spec.width ||
         event.height != video.spec.height) {
-        error = std::format("{} changed video format during the global recording",
+        error = i18n::trFmt("{} changed video format during the global recording",
                             video.participant.videoTitle);
         return false;
     }
@@ -540,7 +541,7 @@ bool GlobalRecorder::writeAudio(const Event& event, std::string& error) {
     SourceRuntime& source = found->second;
 
     if (event.codec != source.audio.codec || event.sampleRate != source.audio.sampleRate) {
-        error = std::format("{} changed audio format during the global recording", source.title);
+        error = i18n::trFmt("{} changed audio format during the global recording", source.title);
         return false;
     }
 
