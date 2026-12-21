@@ -64,7 +64,7 @@ struct Scene {
             std::fill_n(frame.begin()+row*160+x, w, value);
     }
     void sit(uint8_t value = 40, int width = 22) { box(73,56,width,16,value); }
-    void floor() { box(45,65,19,16,200); }
+    void floor() { box(55,65,19,16,200); }
     CareAlert tick(int frames) {
         CareAlert raised{};
         while (frames-- > 0) {
@@ -122,6 +122,11 @@ void detection() {
     Scene chair;
     chair.box(109,61,51,29,255);
     check(chair.tick(20) == None && chair.detector.occupancy()[0] < 1, "chair excluded");
+
+    Scene doorway;
+    doorway.box(0,0,44,90,245);
+    doorway.box(0,64,54,26,255);
+    check(doorway.tick(20) == None && doorway.detector.occupancy()[2] < 1, "doorway glare excluded");
     Scene color;
     color.color.resize(160*90*4);
     for (size_t i = 0; i < color.frame.size(); ++i)

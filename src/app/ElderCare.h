@@ -13,12 +13,13 @@ using CarePoint = std::array<float, 2>;
 using CareZone = std::array<CarePoint, 5>;
 bool inCareZone(const CareZone& zone, float x, float y);
 inline bool inChair(float x, float y) { return x > .68f && y > .68f; }
+inline bool inDoorwayGlare(float x, float y) { return x < .28f || (x < .34f && y > .70f); }
 
 struct ElderCareConfig {
     bool enabled = false;
     CareZone bedZone{{{.40f,.46f}, {.58f,.41f}, {.79f,.64f}, {.67f,.84f}, {.45f,.62f}}};
     CareZone sitUpZone{{{.41f,.52f}, {.56f,.47f}, {.65f,.74f}, {.57f,.96f}, {.42f,.85f}}};
-    CareZone toiletFloorZone{{{.26f,.52f}, {.48f,.54f}, {.59f,.98f}, {.41f,1.f}, {.26f,.98f}}};
+    CareZone toiletFloorZone{{{.32f,.54f}, {.48f,.54f}, {.59f,.98f}, {.41f,1.f}, {.34f,.98f}}};
     std::array<int, 3> threshold{10, 12, 10};
     int sitSeconds = 2;
     int floorSeconds = 1;

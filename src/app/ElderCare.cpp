@@ -134,7 +134,7 @@ void ElderCare::align() {
         for (int dx = -rx; dx <= rx; ++dx) {
             float dot = 0, a = 0, b = 0;
             for (int y = std::max(ry + 1, h / 10); y < h * 38 / 100; y += 2) {
-                for (int x = w * 15 / 100; x < std::min(w - rx - 1, w * 92 / 100); x += 2) {
+                for (int x = w * 28 / 100; x < std::min(w - rx - 1, w * 92 / 100); x += 2) {
                     const int i = y*w + x, j = i + dy*w + dx;
                     for (int d : {1, w}) {
                         const float u = reference_[i+d].y - reference_[i-d].y;
@@ -171,7 +171,7 @@ void ElderCare::measure(const ElderCareConfig& c, bool freeze) {
         for (int y = std::max(1, 1-dy_); y < std::min(h-1, h-1-dy_); ++y) {
             for (int x = std::max(1, 1-dx_); x < std::min(w-1, w-1-dx_); ++x) {
                 const float u = (x+.5f)/w, v = (y+.5f)/h;
-                if (inChair(u,v)) continue;
+                if (inChair(u,v) || inDoorwayGlare(u,v)) continue;
                 const int i = y*w+x;
                 const auto& p = current_[i+shift];
                 auto delta = [&](int d) { return current_[i+shift+d].y - base[i+d].y; };
@@ -249,7 +249,8 @@ CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> l
     int count = 0;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
-            if (inChair((x+.5f)/w, (y+.5f)/h)) continue;
+            const float u = (x+.5f)/w, v = (y+.5f)/h;
+            if (inChair(u, v) || inDoorwayGlare(u, v)) continue;
             const int i = y*w+x, p = luma[i];
             sum += p;
             squares += p*p;
