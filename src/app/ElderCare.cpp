@@ -42,6 +42,7 @@ void ElderCare::resetTimers() {
         zone.drops = 0;
     }
     calmSince_ = -1;
+    onnxEmptySince_ = -1;
 }
 
 void ElderCare::acknowledge() {
@@ -160,7 +161,7 @@ void ElderCare::align() {
     }
 }
 
-void ElderCare::measure(const ElderCareConfig& c, bool freeze) {
+void ElderCare::measure(const ElderCareConfig& c, bool freeze, bool onnxCalmAdapt) {
     const int w = width_, h = height_, shift = dy_*w + dx_;
     const CareZone* polygons[] = {&c.bedZone, &c.sitUpZone, &c.toiletFloorZone};
     std::vector<uint8_t> changed(current_.size());
@@ -198,13 +199,16 @@ void ElderCare::measure(const ElderCareConfig& c, bool freeze) {
         }
         occupancy_[z] = members.empty() ? 0.f : 100.f * hits / static_cast<float>(members.size());
         zone.occupied = occupancy_[z] >= c.threshold[z] * (zone.occupied ? .7f : 1.f);
-        if (freeze || zone.occupied || active_ != CareAlert::None) continue;
+        if (freeze || active_ != CareAlert::None || (zone.occupied && !onnxCalmAdapt)) continue;
         // Separate layers keep motion on the bed from freezing either adjacent zone.
+        // When ONNX continuously confirms no person is present, let static scene changes
+        // (moved floor mats, pulled quilts, dimmed lights) gently self-heal.
+        const float alpha = (zone.occupied && onnxCalmAdapt) ? .03f : .01f;
         for (int i : members) {
             const auto& p = current_[i+shift];
-            base[i].y += .01f * (p.y - base[i].y);
-            base[i].cb += .01f * (p.cb - base[i].cb);
-            base[i].cr += .01f * (p.cr - base[i].cr);
+            base[i].y += alpha * (p.y - base[i].y);
+            base[i].cb += alpha * (p.cb - base[i].cb);
+            base[i].cr += alpha * (p.cr - base[i].cr);
         }
     }
 }
@@ -282,7 +286,7 @@ CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> l
     if (!c.useOnnx) evidence = {};
 
     accepted_ = true;
-    const bool gap = last_ >= 0 && now - last_ > 1000;
+    const bool gap = last_ >= 0 && now - last_ > 2500;
     if (gap) {
         resetTimers();
         cuts_ = 0;
@@ -344,7 +348,14 @@ CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> l
         cuts_ = 0;
     }
     if (now < settlingUntil_ && evidence.personCount < 1) return CareAlert::None;
-    measure(c, evidence.pose == CarePose::SitUp || evidence.pose == CarePose::ToiletOrOffBed);
+    if (c.useOnnx && evidence.personCount == 0 && active_ == CareAlert::None) {
+        if (onnxEmptySince_ < 0) onnxEmptySince_ = now;
+    } else {
+        onnxEmptySince_ = -1;
+    }
+    const bool onnxCalmAdapt = onnxEmptySince_ >= 0 && now - onnxEmptySince_ >= 5000;
+    measure(c, evidence.pose == CarePose::SitUp || evidence.pose == CarePose::ToiletOrOffBed,
+            onnxCalmAdapt);
     return decide(c, evidence, now, minute);
 }
 

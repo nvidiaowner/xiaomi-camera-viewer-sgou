@@ -44,7 +44,7 @@ void pollPose(CareState& state, const ElderCareConfig& c, int64_t now) {
             state.resultFrame = state.poseFrame;
         }
     }
-    if (!c.useOnnx || state.onnxFailed || now - state.resultFrame > 1200) {
+    if (!c.useOnnx || state.onnxFailed || now - state.resultFrame > 3500) {
         state.evidence = {};
         state.detections.people.clear();
     }
@@ -84,7 +84,7 @@ void sampleCamera(App& app, CameraStream& stream, int64_t now) {
     state.fresh = false;
     int w, h;
     if (!stream.texture.readbackLuma(app.gpu(), state.pixels, w, h, &state.bgra)) return;
-    if (state.baseline.empty() || (state.lastSample && now - state.lastSample > 1000)) {
+    if (state.baseline.empty() || (state.lastSample && now - state.lastSample > 3000)) {
         state.baseline = baselinePath(stream.config);
         if (state.detector.active() == CareAlert::None) {
             state.baselineSaved = state.detector.loadBaseline(state.baseline);

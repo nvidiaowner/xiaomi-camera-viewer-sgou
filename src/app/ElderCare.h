@@ -85,7 +85,7 @@ private:
     void align();
     void resetBackground();
     void resetTimers();
-    void measure(const ElderCareConfig& config, bool freeze);
+    void measure(const ElderCareConfig& config, bool freeze, bool onnxCalmAdapt);
     CareAlert decide(const ElderCareConfig& config, CareEvidence evidence, int64_t now, int minute);
 
     int width_ = 0, height_ = 0;
@@ -96,7 +96,7 @@ private:
     std::vector<Pixel> reference_, current_;
     std::array<Zone, 3> zones_;
     std::array<float, 3> occupancy_{};
-    int64_t last_ = -1, settlingUntil_ = 0, snoozedUntil_ = 0, calmSince_ = -1, caregiverUntil_ = 0;
+    int64_t last_ = -1, settlingUntil_ = 0, snoozedUntil_ = 0, calmSince_ = -1, caregiverUntil_ = 0, onnxEmptySince_ = -1;
     CareAlert active_ = CareAlert::None;
     CareAlert acknowledged_ = CareAlert::None;
 };

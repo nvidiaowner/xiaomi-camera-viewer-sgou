@@ -282,6 +282,8 @@ void poses() {
     hybrid.evidence = {0};
     hybrid.floor();
     check(hybrid.tick(20) == CareAlert::None, "shadow suppression");
+    // Static moved floor object with ONNX continuously seeing 0 people should self-heal over time.
+    check(hybrid.tick(120) == CareAlert::None && hybrid.detector.occupancy()[2] < 5.f, "onnx empty self-heal");
     hybrid.config.suppressCaregiver = true;
     hybrid.evidence = {2,CarePose::ToiletOrOffBed};
     check(hybrid.tick(12) == CareAlert::None, "caregiver suppression");
