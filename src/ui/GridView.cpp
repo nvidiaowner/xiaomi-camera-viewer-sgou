@@ -262,7 +262,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             ImGui::Image(reinterpret_cast<ImTextureID>(stream.texture.view()), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
             if (stream.config.elderCare.showPose && stream.config.elderCare.useOnnx &&
-                static_cast<int64_t>(GetTickCount64()) - stream.care.resultFrame <= 1200)
+                static_cast<int64_t>(GetTickCount64()) - stream.care.resultFrame <= 3500)
                 drawPeople(stream.care, imageOrigin, drawSize, uv0, uv1);
             if (editing) editZones(app, stream, imageOrigin, drawSize);
         } else {

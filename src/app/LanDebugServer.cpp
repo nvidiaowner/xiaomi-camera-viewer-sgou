@@ -48,6 +48,7 @@ Json telemetry(const LanCamera& cam) {
         {"toiletFloorZone", c.toiletFloorZone}, {"threshold", c.threshold},
         {"sitSeconds", c.sitSeconds}, {"floorSeconds", c.floorSeconds},
         {"autoClearOnReturn", c.autoClearOnReturn}, {"returnClearSeconds", c.returnClearSeconds},
+        {"autoStopSeconds", c.autoStopSeconds},
         {"autoAlign", c.autoAlign}, {"useOnnx", c.useOnnx}, {"showPose", c.showPose},
         {"suppressCaregiver", c.suppressCaregiver}, {"scheduled", c.scheduled},
         {"startMinute", c.startMinute}, {"endMinute", c.endMinute},

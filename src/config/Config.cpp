@@ -18,8 +18,8 @@ namespace xv {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ElderCareConfig, enabled, bedZone, sitUpZone,
     toiletFloorZone, threshold, sitSeconds, floorSeconds, scheduled, startMinute, endMinute,
-    sound, foreground, wav, autoClearOnReturn, returnClearSeconds, autoAlign, useOnnx,
-    suppressCaregiver, showPose)
+    sound, foreground, wav, autoClearOnReturn, returnClearSeconds, autoStopSeconds, autoAlign,
+    useOnnx, suppressCaregiver, showPose)
 
 namespace {
 
@@ -28,8 +28,9 @@ using Json = nlohmann::json;
 ElderCareConfig readCare(const Json& entry) {
     try {
         auto c = entry.value("elderCare", ElderCareConfig{});
+        const auto rawCare = entry.value("elderCare", Json::object());
         // Upgrade only the untouched V1 preset. Keep hand-drawn layouts intact.
-        if (!entry.value("elderCare", Json::object()).contains("autoAlign") &&
+        if (!rawCare.contains("autoAlign") &&
             c.bedZone == CareZone{{{.37f,.48f}, {.55f,.40f}, {.79f,.67f}, {.66f,.92f}, {.37f,.60f}}} &&
             c.sitUpZone == CareZone{{{.34f,.22f}, {.58f,.22f}, {.76f,.45f}, {.58f,.56f}, {.36f,.48f}}} &&
             c.toiletFloorZone == CareZone{{{.25f,.66f}, {.46f,.66f}, {.61f,.94f}, {.55f,1.f}, {.25f,1.f}}}) {
@@ -38,6 +39,15 @@ ElderCareConfig readCare(const Json& entry) {
             c.sitUpZone = defaults.sitUpZone;
             c.toiletFloorZone = defaults.toiletFloorZone;
         }
+        // Upgrade untouched earlier sensitivity defaults for headless auto-stop deployments.
+        if (!rawCare.contains("autoStopSeconds") &&
+            c.threshold == std::array<int, 3>{10, 12, 10} &&
+            c.sitSeconds == 2 && c.floorSeconds == 1) {
+            const ElderCareConfig defaults;
+            c.threshold = defaults.threshold;
+            c.sitSeconds = defaults.sitSeconds;
+            c.floorSeconds = defaults.floorSeconds;
+        }
         for (auto* zone : {&c.bedZone, &c.sitUpZone, &c.toiletFloorZone})
             for (auto& point : *zone)
                 for (float& v : point) v = std::clamp(v, 0.f, 1.f);
@@ -45,6 +55,7 @@ ElderCareConfig readCare(const Json& entry) {
         c.sitSeconds = std::clamp(c.sitSeconds, 1, 60);
         c.floorSeconds = std::clamp(c.floorSeconds, 1, 60);
         c.returnClearSeconds = std::clamp(c.returnClearSeconds, 1, 60);
+        c.autoStopSeconds = std::clamp(c.autoStopSeconds, 0, 300);
         c.startMinute = std::clamp(c.startMinute, 0, 1439);
         c.endMinute = std::clamp(c.endMinute, 0, 1439);
         return c;

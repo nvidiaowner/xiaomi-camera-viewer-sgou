@@ -76,7 +76,7 @@ struct CareState {
     AsyncTask<std::optional<CareDetections>> inference;
     CareDetections detections;
     CareEvidence evidence;
-    int64_t poseFrame = 0, nextPose = 0, resultFrame = 0;
+    int64_t poseFrame = 0, nextPose = 0, resultFrame = 0, poseSequence = 0;
     bool onnxFailed = false;
     std::vector<std::pair<std::string, CareAlert>> history;
     int64_t nextSample = 0;

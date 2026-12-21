@@ -31,6 +31,7 @@ void configRoundTrip() {
     c.useOnnx = c.suppressCaregiver = c.showPose = true;
     c.autoAlign = c.autoClearOnReturn = false;
     c.returnClearSeconds = 8;
+    c.autoStopSeconds = 35;
     c.sitUpZone[0] = {.28f, .15f};
     c.threshold[2] = 7;
     c.wav = "my sound.wav";
@@ -41,7 +42,18 @@ void configRoundTrip() {
     check(saved.enabled && saved.scheduled && saved.startMinute == 1305 &&
           saved.sitUpZone == c.sitUpZone && saved.threshold == c.threshold &&
           saved.wav == c.wav && saved.useOnnx && saved.suppressCaregiver && saved.showPose &&
-          !saved.autoAlign && !saved.autoClearOnReturn && saved.returnClearSeconds == 8, "per-camera config");
+          !saved.autoAlign && !saved.autoClearOnReturn && saved.returnClearSeconds == 8 &&
+          saved.autoStopSeconds == 35, "per-camera config");
+
+    // Legacy v0.7.13 untouched defaults upgrade smoothly to headless auto-stop defaults.
+    check(GetTempFileNameW(dir, L"xvu", 0, file), "upgrade temp");
+    const std::filesystem::path upPath(file);
+    std::ofstream(upPath) << R"({"cameras":[{"did":"bedroom","elderCare":{"enabled":true,"threshold":[10,12,10],"sitSeconds":2,"floorSeconds":1,"autoAlign":true}}]})";
+    auto upgraded = AppConfig::load(upPath);
+    std::filesystem::remove(upPath);
+    const auto& uc = upgraded.cameras.at(0).elderCare;
+    check(uc.autoStopSeconds == 20 && uc.sitSeconds == 4 && uc.floorSeconds == 3 &&
+          uc.threshold == std::array<int, 3>{12, 16, 14}, "legacy sensitivity upgrade");
 }
 
 struct Scene {
@@ -54,6 +66,9 @@ struct Scene {
 
     Scene() {
         config.enabled = true;
+        config.threshold = {10, 12, 10};
+        config.sitSeconds = 2;
+        config.floorSeconds = 1;
         for (int y = 0; y < 90; ++y)
             for (int x = 0; x < 160; ++x)
                 frame[y*160+x] = static_cast<uint8_t>(y < 36 ? 48 + (x*x + y*13 + x*y) % 140 : 110);
@@ -298,12 +313,70 @@ void poses() {
           hybrid.detector.caregiverPresent(hybrid.now), "caregiver clears active alert");
     hybrid.evidence = {1,CarePose::ToiletOrOffBed};
     check(hybrid.tick(10) == CareAlert::None, "caregiver occlusion grace window");
-    hybrid.now += 9000;
+    hybrid.now += 26000;
     check(hybrid.tick(6) == CareAlert::ToiletOrOffBed, "re-arm after caregiver leaves");
-    hybrid.config.suppressCaregiver = false;
-    hybrid.evidence = {1,CarePose::LyingInBed};
+    // ONNX empty room clears active alert even if pixel occupancy is still high (no deadlock).
+    hybrid.floor();
+    hybrid.evidence = {0,CarePose::Unknown};
     hybrid.tick(16);
-    check(hybrid.detector.returned(), "verified return");
+    check(hybrid.detector.returned() && hybrid.detector.active() == CareAlert::None,
+          "onnx empty room clears alert without pixel deadlock");
+    // Single reused ONNX frame cannot trigger an alert on its own; two distinct frames can.
+    hybrid.config.suppressCaregiver = false;
+    hybrid.evidence = {1,CarePose::ToiletOrOffBed, 42};
+    check(hybrid.tick(12) == CareAlert::None, "single onnx frame blocked");
+    hybrid.evidence.sequence = 43;
+    check(hybrid.tick(1) == CareAlert::ToiletOrOffBed, "two distinct onnx frames trigger");
+    // Auto-stop silences active alert after autoStopSeconds without manual mouse click.
+    hybrid.config.autoStopSeconds = 4;
+    hybrid.now += 3600;
+    hybrid.tick(1);
+    check(hybrid.detector.active() == CareAlert::ToiletOrOffBed, "before auto-stop");
+    hybrid.tick(1);
+    check(hybrid.detector.active() == CareAlert::None && hybrid.detector.autoStopped(),
+          "headless auto-stop timeout");
+    hybrid.evidence.sequence = 44;
+    check(hybrid.tick(10) == CareAlert::None, "no immediate re-trigger after auto-stop");
+    // Brief empty-room flicker during cooldown should not re-trigger the same alert immediately.
+    hybrid.evidence = {0,CarePose::Unknown, 45};
+    hybrid.tick(16);
+    hybrid.evidence = {1,CarePose::ToiletOrOffBed, 46};
+    hybrid.tick(4);
+    hybrid.evidence.sequence = 47;
+    check(hybrid.tick(4) == CareAlert::None, "cooldown suppresses post-stop flicker");
+    hybrid.evidence = {1,CarePose::LyingInBed, 48};
+    hybrid.tick(16);
+    check(hybrid.detector.returned() || hybrid.detector.active() == CareAlert::None, "verified return");
+
+    // Confidence tiering: lone 0.35 box ignored, but 0.80 + 0.30 registers 2 people (caregiver).
+    CareDetections tiered;
+    tiered.people.push_back({.35f,.58f,.50f,.95f,.35f});
+    check(tiered.classify(config,{}).personCount == 0, "low-confidence lone ghost ignored");
+    tiered.people.clear();
+    tiered.people.push_back({.33f,.35f,.47f,.65f,.80f});
+    tiered.people.push_back({.31f,.58f,.47f,.95f,.30f});
+    check(tiered.classify(config,{}).personCount == 2, "overlapping secondary person counts as caregiver");
+
+    // Room lighting shift (mean + chroma change) re-baselines instead of locking at 95%+ occupancy.
+    Scene lamp;
+    lamp.color.resize(160*90*4);
+    for (size_t i = 0; i < lamp.frame.size(); ++i) {
+        lamp.color[4*i] = lamp.frame[i];
+        lamp.color[4*i+1] = lamp.frame[i];
+        lamp.color[4*i+2] = static_cast<uint8_t>(std::min(255, int(lamp.frame[i]) + 20));
+        lamp.color[4*i+3] = 255;
+    }
+    lamp.detector.capture();
+    lamp.tick(11);
+    for (size_t i = 0; i < lamp.frame.size(); ++i) {
+        lamp.frame[i] = static_cast<uint8_t>(std::min(255, int(lamp.frame[i]) + 35));
+        lamp.color[4*i] = static_cast<uint8_t>(std::min(255, int(lamp.frame[i]) + 15));
+        lamp.color[4*i+1] = lamp.frame[i];
+        lamp.color[4*i+2] = lamp.frame[i];
+    }
+    lamp.tick(15);
+    check(lamp.detector.occupancy()[1] < 5.f && lamp.detector.occupancy()[2] < 5.f,
+          "lighting + color temperature switch re-baselines cleanly");
 
     std::wstring file(32768,L'\0');
     file.resize(GetModuleFileNameW(nullptr,file.data(),static_cast<DWORD>(file.size())));

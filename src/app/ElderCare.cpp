@@ -26,20 +26,47 @@ bool ElderCare::scheduledNow(const ElderCareConfig& c, int minute) {
         : minute >= c.startMinute || minute < c.endMinute;
 }
 
-bool ElderCare::Zone::held(bool present, int seconds, int64_t now) {
+bool ElderCare::Zone::held(bool present, int seconds, int64_t now, int64_t evidenceSequence,
+                           int minConfirmations) {
     if (!present) {
-        if (since >= 0 && ++drops > 2) since = -1;
+        if (since >= 0) {
+            ++drops;
+            // In ONNX mode inference updates every ~500ms, so tolerate one missed ONNX frame (<= 900ms)
+            // without resetting a multi-second hold; in V2 pixel mode keep the strict 2-sample tolerance.
+            const bool expired = evidenceSequence > 0
+                ? (lastPresent >= 0 && now - lastPresent > 900)
+                : (drops > 2);
+            if (expired) {
+                since = -1;
+                lastPresent = -1;
+                confirmations = 0;
+                lastSequence = 0;
+            }
+        }
         return false;
     }
     drops = 0;
-    if (since < 0) since = now;
-    return now - since >= seconds * 1000;
+    lastPresent = now;
+    if (since < 0) {
+        since = now;
+        confirmations = 0;
+        lastSequence = 0;
+    }
+    if (evidenceSequence > 0 && evidenceSequence != lastSequence) {
+        lastSequence = evidenceSequence;
+        ++confirmations;
+    }
+    const bool confirmed = evidenceSequence <= 0 || confirmations >= minConfirmations;
+    return confirmed && now - since >= seconds * 1000;
 }
 
 void ElderCare::resetTimers() {
     for (auto& zone : zones_) {
         zone.since = -1;
+        zone.lastPresent = -1;
         zone.drops = 0;
+        zone.confirmations = 0;
+        zone.lastSequence = 0;
     }
     calmSince_ = -1;
     onnxEmptySince_ = -1;
@@ -48,12 +75,15 @@ void ElderCare::resetTimers() {
 void ElderCare::acknowledge() {
     acknowledged_ = std::max(acknowledged_, active_);
     active_ = CareAlert::None;
+    alertStarted_ = -1;
 }
 
 void ElderCare::snooze(int64_t nowMs, int minutes) {
     snoozedUntil_ = nowMs + minutes * 60000;
     caregiverUntil_ = 0;
-    active_ = acknowledged_ = CareAlert::None;
+    cooldownUntil_ = 0;
+    alertStarted_ = -1;
+    active_ = acknowledged_ = cooldownAlert_ = CareAlert::None;
     resetTimers();
 }
 
@@ -80,7 +110,9 @@ void ElderCare::capture() {
     alignPending_ = false;
     settlingUntil_ = 0;
     caregiverUntil_ = 0;
-    acknowledged_ = CareAlert::None;
+    cooldownUntil_ = 0;
+    alertStarted_ = -1;
+    acknowledged_ = cooldownAlert_ = CareAlert::None;
     resetBackground();
 }
 
@@ -202,8 +234,8 @@ void ElderCare::measure(const ElderCareConfig& c, bool freeze, bool onnxCalmAdap
         if (freeze || active_ != CareAlert::None || (zone.occupied && !onnxCalmAdapt)) continue;
         // Separate layers keep motion on the bed from freezing either adjacent zone.
         // When ONNX continuously confirms no person is present, let static scene changes
-        // (moved floor mats, pulled quilts, dimmed lights) gently self-heal.
-        const float alpha = (zone.occupied && onnxCalmAdapt) ? .03f : .01f;
+        // (moved floor mats, pulled quilts, dimmed or switched lights) self-heal promptly.
+        const float alpha = (zone.occupied && onnxCalmAdapt) ? .06f : .01f;
         for (int i : members) {
             const auto& p = current_[i+shift];
             base[i].y += alpha * (p.y - base[i].y);
@@ -216,21 +248,31 @@ void ElderCare::measure(const ElderCareConfig& c, bool freeze, bool onnxCalmAdap
 CareAlert ElderCare::decide(const ElderCareConfig& c, CareEvidence evidence, int64_t now, int minute) {
     bool sit = zones_[1].occupied, floor = zones_[2].occupied;
     if (c.useOnnx && c.suppressCaregiver && evidence.personCount >= 2) {
-        caregiverUntil_ = now + 8000;
+        caregiverUntil_ = now + 25000;
     }
     const bool caregiver = c.useOnnx && c.suppressCaregiver && now < caregiverUntil_;
     if (caregiver) {
         if (active_ != CareAlert::None) {
             active_ = CareAlert::None;
+            alertStarted_ = -1;
             returned_ = true;
         }
         acknowledged_ = CareAlert::None;
+        cooldownUntil_ = 0;
         zones_[1].since = zones_[2].since = -1;
+        zones_[1].confirmations = zones_[2].confirmations = 0;
+        zones_[1].lastSequence = zones_[2].lastSequence = 0;
         calmSince_ = -1;
         return CareAlert::None;
     }
-    const bool suppressed = evidence.personCount == 0;
-    if (evidence.pose != CarePose::Unknown) {
+    const bool onnxActive = c.useOnnx && evidence.personCount >= 0;
+    const bool suppressed = onnxActive && evidence.personCount == 0;
+    if (onnxActive) {
+        // When ONNX is healthy, trust its person/pose verdict instead of falling back
+        // to stale pixel-diff occupancy (which can stick high after lighting changes).
+        sit = evidence.pose == CarePose::SitUp;
+        floor = evidence.pose == CarePose::ToiletOrOffBed;
+    } else if (evidence.pose != CarePose::Unknown) {
         sit = evidence.pose == CarePose::SitUp;
         floor = evidence.pose == CarePose::ToiletOrOffBed;
     }
@@ -239,28 +281,62 @@ CareAlert ElderCare::decide(const ElderCareConfig& c, CareEvidence evidence, int
         if (now - calmSince_ >= c.returnClearSeconds * 1000) {
             returned_ = c.autoClearOnReturn &&
                         (active_ != CareAlert::None || acknowledged_ != CareAlert::None);
-            if (c.autoClearOnReturn) active_ = CareAlert::None;
+            if (c.autoClearOnReturn) {
+                active_ = CareAlert::None;
+                alertStarted_ = -1;
+            }
             acknowledged_ = CareAlert::None;
+            if (evidence.pose == CarePose::LyingInBed || !onnxActive) {
+                cooldownUntil_ = 0;
+                cooldownAlert_ = CareAlert::None;
+            }
         }
     } else {
         calmSince_ = -1;
     }
-    if (suppressed || now < snoozedUntil_ || !scheduledNow(c, minute)) {
+    if (active_ != CareAlert::None && c.autoStopSeconds > 0 && alertStarted_ >= 0 &&
+        now - alertStarted_ >= c.autoStopSeconds * 1000) {
+        acknowledged_ = std::max(acknowledged_, active_);
+        cooldownAlert_ = std::max(cooldownAlert_, active_);
+        active_ = CareAlert::None;
+        alertStarted_ = -1;
+        cooldownUntil_ = now + 60000;
+        autoStopped_ = true;
         zones_[1].since = zones_[2].since = -1;
+        zones_[1].confirmations = zones_[2].confirmations = 0;
+        zones_[1].lastSequence = zones_[2].lastSequence = 0;
         return CareAlert::None;
     }
-    const bool sitting = zones_[1].held(sit, c.sitSeconds, now);
-    const bool offBed = zones_[2].held(floor, c.floorSeconds, now);
+    if (suppressed || now < snoozedUntil_ || !scheduledNow(c, minute)) {
+        if (now < snoozedUntil_ || !scheduledNow(c, minute)) {
+            zones_[1].since = zones_[2].since = -1;
+            zones_[1].lastPresent = zones_[2].lastPresent = -1;
+            zones_[1].confirmations = zones_[2].confirmations = 0;
+            zones_[1].lastSequence = zones_[2].lastSequence = 0;
+        } else {
+            // Let a single brief missed ONNX frame decay via Zone::held's tolerance window
+            // rather than immediately zeroing an active multi-second hold.
+            const int64_t seq = onnxActive ? evidence.sequence : 0;
+            zones_[1].held(false, c.sitSeconds, now, seq, 2);
+            zones_[2].held(false, c.floorSeconds, now, seq, 2);
+        }
+        return CareAlert::None;
+    }
+    const int64_t seq = onnxActive ? evidence.sequence : 0;
+    const bool sitting = zones_[1].held(sit, c.sitSeconds, now, seq, 2);
+    const bool offBed = zones_[2].held(floor, c.floorSeconds, now, seq, 2);
     const auto event = offBed ? CareAlert::ToiletOrOffBed : sitting ? CareAlert::SitUp : CareAlert::None;
     if (event <= std::max(active_, acknowledged_)) return CareAlert::None;
+    if (now < cooldownUntil_ && event <= cooldownAlert_) return CareAlert::None;
     active_ = event;
+    alertStarted_ = now;
     return event;
 }
 
 CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> luma,
                             std::span<const uint8_t> bgra, int w, int h, int64_t now, int minute,
                             CareEvidence evidence) {
-    accepted_ = returned_ = false;
+    accepted_ = returned_ = autoStopped_ = false;
     if (!c.enabled || w < 3 || h < 3 || luma.size() != static_cast<size_t>(w)*h ||
         (!bgra.empty() && bgra.size() != luma.size()*4)) return CareAlert::None;
 
@@ -325,17 +401,24 @@ CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> l
     alignPending_ = false;
 
     int widespread = 0;
-    for (int y = std::max(0,-dy_); y < std::min(h,h-dy_); ++y)
-        for (int x = std::max(0,-dx_); x < std::min(w,w-dx_); ++x)
-            if (std::abs(current_[(y+dy_)*w+x+dx_].y - reference_[y*w+x].y) > 23) ++widespread;
+    for (int y = std::max(0,-dy_); y < std::min(h,h-dy_); ++y) {
+        for (int x = std::max(0,-dx_); x < std::min(w,w-dx_); ++x) {
+            const auto& cur = current_[(y+dy_)*w+x+dx_];
+            const auto& ref = reference_[y*w+x];
+            const float cb = cur.cb - ref.cb, cr = cur.cr - ref.cr;
+            if (std::abs(cur.y - ref.y) > 23 || cb*cb + cr*cr > 18*18) ++widespread;
+        }
+    }
     const bool global = widespread > luma.size() * .55;
-    if (global || std::abs(mean_ - referenceMean_) > 28) {
+    const bool lightingShift = std::abs(mean_ - referenceMean_) > 24;
+    if (global || lightingShift) {
         cuts_ = std::min(3, cuts_ + 1);
         if (cuts_ < 3) return CareAlert::None;
         if (active_ == CareAlert::None) {
             referenceMean_ = mean_;
             cuts_ = 0;
-            if (global) {
+            // Re-baseline both luma and chroma when room lights switch (e.g. warm lamp to daylight).
+            if (global || (!bgra.empty() && lightingShift)) {
                 for (int y = 0; y < h; ++y)
                     for (int x = 0; x < w; ++x)
                         reference_[y*w+x] = current_[std::clamp(y+dy_,0,h-1)*w +
@@ -353,7 +436,7 @@ CareAlert ElderCare::sample(const ElderCareConfig& c, std::span<const uint8_t> l
     } else {
         onnxEmptySince_ = -1;
     }
-    const bool onnxCalmAdapt = onnxEmptySince_ >= 0 && now - onnxEmptySince_ >= 5000;
+    const bool onnxCalmAdapt = onnxEmptySince_ >= 0 && now - onnxEmptySince_ >= 3000;
     measure(c, evidence.pose == CarePose::SitUp || evidence.pose == CarePose::ToiletOrOffBed,
             onnxCalmAdapt);
     return decide(c, evidence, now, minute);

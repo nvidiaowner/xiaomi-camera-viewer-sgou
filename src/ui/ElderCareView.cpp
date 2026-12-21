@@ -41,6 +41,7 @@ void pollPose(CareState& state, const ElderCareConfig& c, int64_t now) {
         if (*ready) {
             state.detections = std::move(**ready);
             state.evidence = state.detections.classify(c, state.detector.offset());
+            state.evidence.sequence = ++state.poseSequence;
             state.resultFrame = state.poseFrame;
         }
     }
@@ -100,14 +101,14 @@ void sampleCamera(App& app, CameraStream& stream, int64_t now) {
                                               minuteOfDay(), state.evidence);
     if (!state.detector.accepted()) return;
     startPose(app, stream, now);
-    if (raised == CareAlert::None && !state.detector.returned()) return;
+    if (raised == CareAlert::None && !state.detector.returned() && !state.detector.autoStopped()) return;
 
     SYSTEMTIME time{};
     GetLocalTime(&time);
     state.history.emplace_back(std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute,
                                            time.wSecond), raised);
     if (state.history.size() > 50) state.history.erase(state.history.begin());
-    if (state.detector.returned()) return;
+    if (state.detector.returned() || state.detector.autoStopped()) return;
     state.focusAlert = true;
     if (config.foreground) {
         HWND window = app.windowHandle();
@@ -142,7 +143,7 @@ LanCamera diagnostics(App& app, CameraStream& stream, int64_t now) {
     cam.snoozeRemainingMs = std::max<int64_t>(0,care.detector.snoozedUntil()-now);
     if (care.lastSample) cam.sampleAgeMs = now-care.lastSample;
     if (care.resultFrame) cam.poseAgeMs = now-care.resultFrame;
-    if (cam.config.enabled && cam.config.useOnnx && cam.poseAgeMs >= 0 && cam.poseAgeMs <= 1200) {
+    if (cam.config.enabled && cam.config.useOnnx && cam.poseAgeMs >= 0 && cam.poseAgeMs <= 3500) {
         cam.evidence = care.evidence;
         cam.people = care.detections.people;
     }
@@ -269,6 +270,9 @@ void drawPanel(App& app, CameraStream& stream, int index) {
         if (c.autoClearOnReturn)
             changed |= ImGui::SliderInt(i18n::tr("Return hold (s)"), &c.returnClearSeconds, 1, 60,
                                         "%d", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::SliderInt(i18n::tr("Auto-stop alert (s)"), &c.autoStopSeconds, 0, 180,
+                                    c.autoStopSeconds > 0 ? "%d" : i18n::tr("Manual"),
+                                    ImGuiSliderFlags_AlwaysClamp);
         changed |= ImGui::Checkbox(i18n::tr("Limit alert hours (local time)"), &c.scheduled);
         if (c.scheduled) {
             changed |= timeSlider(i18n::tr("Start time"), c.startMinute);

@@ -38,9 +38,9 @@ CarePose posture(const CarePerson& p, const ElderCareConfig& c, CarePoint shift)
     for (int side : {0, 1}) {
         const auto& shoulder = p.joints[5+side];
         const auto& hip = p.joints[11+side];
-        if (shoulder.confidence >= .35f && hip.confidence >= .35f) {
+        if (shoulder.confidence >= .40f && hip.confidence >= .40f) {
             const float rise = hip.y - shoulder.y;
-            upright |= rise > .06f && rise > 1.5f * std::abs(hip.x - shoulder.x);
+            upright |= rise > .075f && rise > 1.6f * std::abs(hip.x - shoulder.x);
         }
         for (int part : {5, 11, 13, 15}) {
             const auto& j = p.joints[part+side];
@@ -72,9 +72,20 @@ CareEvidence CareDetections::classify(const ElderCareConfig& c, CarePoint offset
         const float x = (p.left+p.right)/2-offset[0], y = (p.top+p.bottom)/2-offset[1];
         return inChair(x,y) && !inCareZone(c.bedZone,x,y);
     });
+    // Require a higher confidence (>= 0.38) to trigger an alert on a lone person,
+    // while keeping secondary detections (>= 0.25) so closely overlapping caregivers
+    // still register as 2+ people and suppress false alarms.
+    const bool hasStrong = std::ranges::any_of(people, [](const auto& p) {
+        return p.confidence >= .38f;
+    });
+    std::erase_if(people, [&](const auto& p) {
+        return hasStrong ? p.confidence < .25f : p.confidence < .38f;
+    });
     for (auto& p : people) {
         p.pose = posture(p, c, offset);
-        result.pose = std::max(result.pose, p.pose);
+        if (p.confidence >= .38f) {
+            result.pose = std::max(result.pose, p.pose);
+        }
         ++result.personCount;
     }
     return result;
@@ -92,7 +103,7 @@ std::optional<CareDetections> ElderCareOnnx::decode(std::span<const float> out, 
     std::vector<CarePerson> proposals;
     for (int i = 0; i < n; ++i) {
         auto at = [&](int field) { return out[transposed ? field*n+i : i*fields+field]; };
-        if (!(at(4) >= .30f)) continue; // COCO class zero is person
+        if (!(at(4) >= .25f)) continue; // COCO class zero is person
         CarePerson p{unpadX(at(0)-at(2)/2), unpadY(at(1)-at(3)/2),
                      unpadX(at(0)+at(2)/2), unpadY(at(1)+at(3)/2), at(4)};
         if (!(p.left < p.right && p.top < p.bottom)) continue;
@@ -105,7 +116,7 @@ std::optional<CareDetections> ElderCareOnnx::decode(std::span<const float> out, 
     std::ranges::sort(proposals, std::greater{}, &CarePerson::confidence);
     CareDetections result;
     for (const auto& p : proposals)
-        if (std::ranges::none_of(result.people, [&](const auto& q) { return iou(p,q) > .55f; }))
+        if (std::ranges::none_of(result.people, [&](const auto& q) { return iou(p,q) > .60f; }))
             result.people.push_back(p);
     return result;
 }

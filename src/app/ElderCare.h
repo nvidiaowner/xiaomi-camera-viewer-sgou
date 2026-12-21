@@ -20,11 +20,12 @@ struct ElderCareConfig {
     CareZone bedZone{{{.40f,.46f}, {.58f,.41f}, {.79f,.64f}, {.67f,.84f}, {.45f,.62f}}};
     CareZone sitUpZone{{{.41f,.52f}, {.56f,.47f}, {.65f,.74f}, {.57f,.96f}, {.42f,.85f}}};
     CareZone toiletFloorZone{{{.32f,.54f}, {.48f,.54f}, {.59f,.98f}, {.41f,1.f}, {.34f,.98f}}};
-    std::array<int, 3> threshold{10, 12, 10};
-    int sitSeconds = 2;
-    int floorSeconds = 1;
+    std::array<int, 3> threshold{12, 16, 14};
+    int sitSeconds = 4;
+    int floorSeconds = 3;
     bool autoClearOnReturn = true;
     int returnClearSeconds = 3;
+    int autoStopSeconds = 20;
     bool autoAlign = true;
     bool useOnnx = true;
     bool suppressCaregiver = true;
@@ -43,6 +44,7 @@ enum class CarePose { Unknown, LyingInBed, SitUp, ToiletOrOffBed };
 struct CareEvidence {
     int personCount = -1; // -1 means unavailable, not an empty room
     CarePose pose = CarePose::Unknown;
+    int64_t sequence = 0; // increments on each fresh ONNX inference result
 };
 
 class ElderCare {
@@ -71,6 +73,7 @@ public:
     }
     bool accepted() const { return accepted_; }
     bool returned() const { return returned_; }
+    bool autoStopped() const { return autoStopped_; }
     bool caregiverPresent(int64_t now) const { return now < caregiverUntil_; }
 
 private:
@@ -79,8 +82,11 @@ private:
         std::vector<Pixel> background;
         bool occupied = false;
         int drops = 0;
+        int confirmations = 0;
         int64_t since = -1;
-        bool held(bool present, int seconds, int64_t now);
+        int64_t lastPresent = -1;
+        int64_t lastSequence = 0;
+        bool held(bool present, int seconds, int64_t now, int64_t evidenceSequence, int minConfirmations);
     };
     void align();
     void resetBackground();
@@ -90,15 +96,17 @@ private:
 
     int width_ = 0, height_ = 0;
     int dx_ = 0, dy_ = 0;
-    bool alignPending_ = false, accepted_ = false, returned_ = false;
+    bool alignPending_ = false, accepted_ = false, returned_ = false, autoStopped_ = false;
     float mean_ = 0, referenceMean_ = 0;
     int cuts_ = 0;
     std::vector<Pixel> reference_, current_;
     std::array<Zone, 3> zones_;
     std::array<float, 3> occupancy_{};
-    int64_t last_ = -1, settlingUntil_ = 0, snoozedUntil_ = 0, calmSince_ = -1, caregiverUntil_ = 0, onnxEmptySince_ = -1;
+    int64_t last_ = -1, settlingUntil_ = 0, snoozedUntil_ = 0, calmSince_ = -1, caregiverUntil_ = 0,
+            onnxEmptySince_ = -1, alertStarted_ = -1, cooldownUntil_ = 0;
     CareAlert active_ = CareAlert::None;
     CareAlert acknowledged_ = CareAlert::None;
+    CareAlert cooldownAlert_ = CareAlert::None;
 };
 
 } // namespace xv
