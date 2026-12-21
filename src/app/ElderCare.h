@@ -27,7 +27,7 @@ struct ElderCareConfig {
     int returnClearSeconds = 3;
     bool autoAlign = true;
     bool useOnnx = true;
-    bool suppressCaregiver = false;
+    bool suppressCaregiver = true;
     bool showPose = false;
     bool scheduled = false;
     int startMinute = 1320;
@@ -71,6 +71,7 @@ public:
     }
     bool accepted() const { return accepted_; }
     bool returned() const { return returned_; }
+    bool caregiverPresent(int64_t now) const { return now < caregiverUntil_; }
 
 private:
     struct Pixel { float y, cb, cr; };
@@ -95,7 +96,7 @@ private:
     std::vector<Pixel> reference_, current_;
     std::array<Zone, 3> zones_;
     std::array<float, 3> occupancy_{};
-    int64_t last_ = -1, settlingUntil_ = 0, snoozedUntil_ = 0, calmSince_ = -1;
+    int64_t last_ = -1, settlingUntil_ = 0, snoozedUntil_ = 0, calmSince_ = -1, caregiverUntil_ = 0;
     CareAlert active_ = CareAlert::None;
     CareAlert acknowledged_ = CareAlert::None;
 };

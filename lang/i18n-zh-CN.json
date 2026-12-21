@@ -767,6 +767,7 @@
     "the same live view was added to the recording twice": "同一实时画面被重复加入了全局录制",
     "a physical camera was assigned more than one audio track": "同一物理摄像头被分配了多条音轨",
     "{} changed audio format during the global recording": "{} 在全局录制期间音频格式发生变化",
-    "{} changed video format during the global recording": "{} 在全局录制期间视频格式发生变化"
+    "{} changed video format during the global recording": "{} 在全局录制期间视频格式发生变化",
+    "Caregiver present": "看护人在场（已暂停报警）"
   }
 }

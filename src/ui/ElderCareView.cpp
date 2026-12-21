@@ -137,6 +137,7 @@ void drawPanel(App& app, CameraStream& stream, int index) {
             ImGui::SameLine();
             const char* status = !detector.accepted() || now - state.lastSample > 1500 ? i18n::tr("Waiting for live video")
                 : detector.adapting(now) ? i18n::tr("Learning the scene...")
+                : detector.caregiverPresent(now) ? i18n::tr("Caregiver present")
                 : !ElderCare::scheduledNow(c, minuteOfDay()) ? i18n::tr("Outside alert hours")
                 : i18n::tr("Monitoring");
             ImGui::TextColored(theme::kAccent, "%s", status);
@@ -332,6 +333,9 @@ void drawElderCare(App& app) {
                                         ImGuiCond_Always, {.5f, .5f});
                 ImGui::SetNextWindowFocus();
                 state.focusAlert = false;
+            } else {
+                ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),
+                                        ImGuiCond_Appearing, {.5f, .5f});
             }
             if (ImGui::Begin(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize |
                              ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {

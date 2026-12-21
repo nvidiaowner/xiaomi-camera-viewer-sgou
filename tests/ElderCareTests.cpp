@@ -288,6 +288,17 @@ void poses() {
     hybrid.config.suppressCaregiver = false;
     hybrid.frame = Scene{}.frame;
     check(hybrid.tick(6) == CareAlert::ToiletOrOffBed, "pose-only startup");
+    // Caregiver arriving clears an already-active alert and latches briefly against occlusion.
+    hybrid.config.suppressCaregiver = true;
+    hybrid.evidence = {2,CarePose::ToiletOrOffBed};
+    hybrid.tick(1);
+    check(hybrid.detector.active() == CareAlert::None && hybrid.detector.returned() &&
+          hybrid.detector.caregiverPresent(hybrid.now), "caregiver clears active alert");
+    hybrid.evidence = {1,CarePose::ToiletOrOffBed};
+    check(hybrid.tick(10) == CareAlert::None, "caregiver occlusion grace window");
+    hybrid.now += 9000;
+    check(hybrid.tick(6) == CareAlert::ToiletOrOffBed, "re-arm after caregiver leaves");
+    hybrid.config.suppressCaregiver = false;
     hybrid.evidence = {1,CarePose::LyingInBed};
     hybrid.tick(16);
     check(hybrid.detector.returned(), "verified return");

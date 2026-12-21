@@ -51,6 +51,7 @@ void ElderCare::acknowledge() {
 
 void ElderCare::snooze(int64_t nowMs, int minutes) {
     snoozedUntil_ = nowMs + minutes * 60000;
+    caregiverUntil_ = 0;
     active_ = acknowledged_ = CareAlert::None;
     resetTimers();
 }
@@ -77,6 +78,7 @@ void ElderCare::capture() {
     dx_ = dy_ = 0;
     alignPending_ = false;
     settlingUntil_ = 0;
+    caregiverUntil_ = 0;
     acknowledged_ = CareAlert::None;
     resetBackground();
 }
@@ -209,8 +211,21 @@ void ElderCare::measure(const ElderCareConfig& c, bool freeze) {
 
 CareAlert ElderCare::decide(const ElderCareConfig& c, CareEvidence evidence, int64_t now, int minute) {
     bool sit = zones_[1].occupied, floor = zones_[2].occupied;
-    const bool suppressed = evidence.personCount == 0 ||
-                            (c.suppressCaregiver && evidence.personCount >= 2);
+    if (c.useOnnx && c.suppressCaregiver && evidence.personCount >= 2) {
+        caregiverUntil_ = now + 8000;
+    }
+    const bool caregiver = c.useOnnx && c.suppressCaregiver && now < caregiverUntil_;
+    if (caregiver) {
+        if (active_ != CareAlert::None) {
+            active_ = CareAlert::None;
+            returned_ = true;
+        }
+        acknowledged_ = CareAlert::None;
+        zones_[1].since = zones_[2].since = -1;
+        calmSince_ = -1;
+        return CareAlert::None;
+    }
+    const bool suppressed = evidence.personCount == 0;
     if (evidence.pose != CarePose::Unknown) {
         sit = evidence.pose == CarePose::SitUp;
         floor = evidence.pose == CarePose::ToiletOrOffBed;

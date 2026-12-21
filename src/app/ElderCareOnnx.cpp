@@ -105,7 +105,7 @@ std::optional<CareDetections> ElderCareOnnx::decode(std::span<const float> out, 
     std::ranges::sort(proposals, std::greater{}, &CarePerson::confidence);
     CareDetections result;
     for (const auto& p : proposals)
-        if (std::ranges::none_of(result.people, [&](const auto& q) { return iou(p,q) > .45f; }))
+        if (std::ranges::none_of(result.people, [&](const auto& q) { return iou(p,q) > .55f; }))
             result.people.push_back(p);
     return result;
 }
