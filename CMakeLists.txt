@@ -148,6 +148,9 @@ add_custom_target(bridge DEPENDS "${BRIDGE_DLL}")
 
 # --- Application ------------------------------------------------------------
 add_executable(XiaomiViewer WIN32
+    src/app/ElderCare.cpp
+    src/app/ElderCareAlarm.cpp
+    src/ui/ElderCareView.cpp
     src/main.cpp
     src/app/App.cpp
     src/app/CameraDiagnostics.cpp
@@ -228,6 +231,7 @@ target_link_libraries(XiaomiViewer PRIVATE
     crypt32        # DPAPI, for the account token at rest
     advapi32       # Windows font catalog registry
     windowscodecs  # WIC, to decode the sign-in captcha
+    winmm
     ole32          # WASAPI, to play the camera's audio
     shlwapi
     shell32)
@@ -425,6 +429,20 @@ if(BUILD_TESTING)
         target_compile_options(always_on_top_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
     endif()
     add_test(NAME always_on_top COMMAND always_on_top_tests)
+
+    add_executable(elder_care_tests
+        tests/ElderCareTests.cpp
+        src/app/ElderCare.cpp
+        src/config/Config.cpp
+        src/app/Log.cpp
+        src/util/Encoding.cpp)
+    target_include_directories(elder_care_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(elder_care_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(elder_care_tests PRIVATE nlohmann_json crypt32 shell32)
+    if(MSVC)
+        target_compile_options(elder_care_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME elder_care_tests COMMAND elder_care_tests)
 
     add_executable(i18n_tests
         tests/I18nTests.cpp

@@ -3,6 +3,7 @@
 #include "render/D3D11Context.h"
 
 #include <cstdint>
+#include <vector>
 
 struct AVFrame;
 
@@ -24,6 +25,7 @@ public:
     bool update(D3D11Context& gpu, const AVFrame* frame);
 
     void reset();
+    bool readbackLuma(D3D11Context& gpu, std::vector<uint8_t>& pixels, int& w, int& h);
 
     [[nodiscard]] ID3D11ShaderResourceView* view() const { return outputView_.Get(); }
     [[nodiscard]] uint32_t width() const { return width_; }
@@ -37,6 +39,7 @@ private:
     ComPtr<ID3D11VideoProcessor> processor_;
     ComPtr<ID3D11VideoProcessorEnumerator> enumerator_;
     ComPtr<ID3D11Texture2D> outputTexture_;
+    ComPtr<ID3D11Texture2D> staging_;
     ComPtr<ID3D11VideoProcessorOutputView> processorOutput_;
     ComPtr<ID3D11ShaderResourceView> outputView_;
 

@@ -122,9 +122,39 @@ void letterbox(float boxWidth, float boxHeight, float contentWidth, float conten
     offset = ImVec2((boxWidth - size.x) * 0.5f, (boxHeight - size.y) * 0.5f);
 }
 
+void editZones(App& app, CameraStream& stream, ImVec2 origin, ImVec2 size) {
+    auto& config = stream.config.elderCare;
+    CareZone* zones[] = {&config.bedZone, &config.sitUpZone, &config.toiletFloorZone};
+    auto* draw = ImGui::GetWindowDrawList();
+    for (int z = 0; z < 3; ++z) {
+        ImVec2 points[5];
+        for (int i = 0; i < 5; ++i) {
+            auto& p = (*zones[z])[i];
+            auto& pos = points[i];
+            pos = {origin.x + size.x*p[0], origin.y + size.y*p[1]};
+            ImGui::PushID(z * 5 + i);
+            ImGui::SetCursorScreenPos({pos.x - 8, pos.y - 8});
+            ImGui::InvisibleButton("##corner", {16, 16});
+            if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+                const auto mouse = ImGui::GetMousePos();
+                p[0] = std::clamp((mouse.x - origin.x) / size.x, 0.f, 1.f);
+                p[1] = std::clamp((mouse.y - origin.y) / size.y, 0.f, 1.f);
+            }
+            if (ImGui::IsItemDeactivated()) saveElderCare(app, stream);
+            ImGui::PopID();
+            draw->AddCircleFilled(pos, 7, IM_COL32_BLACK);
+            draw->AddCircleFilled(pos, 5, careColor(z));
+        }
+        draw->AddPolyline(points, 5, careColor(z), 2.5f, ImDrawFlags_Closed);
+    }
+}
+
 void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool focused) {
     ImGui::PushID(static_cast<int>(index));
-    const bool reorderEnabled = ImGui::GetIO().KeyAlt;
+    const bool editing = stream.care.editing;
+    const bool reorderEnabled = ImGui::GetIO().KeyAlt && !editing;
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::kTileBackground);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, focused ? 2.0f : 1.0f);
@@ -137,9 +167,8 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         const ImVec2 available = ImGui::GetContentRegionAvail();
 
         // Pull whatever the decoder produced since the last frame.
-        if (stream.worker) {
-            stream.worker->present(app.gpu(), stream.texture);
-        }
+        if (stream.worker && stream.worker->present(app.gpu(), stream.texture))
+            stream.care.fresh = stream.config.elderCare.enabled;
 
         const StreamWorker::Status status =
             stream.worker ? stream.worker->status() : StreamWorker::Status{};
@@ -164,7 +193,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             const float visibleSpan = 1.0f / factor;
             const float halfSpan = visibleSpan * 0.5f;
 
-            if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            if (!editing && imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
                 app.setSelected(static_cast<int>(index));
 
                 if (factor > 1.0f) {
@@ -206,6 +235,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             drawList->AddCallback(useMipSampler, app.gpu().mipSampler());
             ImGui::Image(reinterpret_cast<ImTextureID>(stream.texture.view()), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
+            if (editing) editZones(app, stream, imageOrigin, drawSize);
         } else {
             const char* note = !stream.config.enabled ? i18n::tr("Disabled")
                                : status.state == StreamState::Failed
@@ -215,9 +245,16 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             ui::centeredNote(note, available.x, videoHeight);
         }
 
-        // The whole video area is a click target for focusing this tile, and a
-        // double click toggles fullscreen the way a video player would.
+        if (focused && !editing && app.showCameraControls() && stream.texture.ready()) {
+            const char* label = i18n::tr("Elder care");
+            const float width = ImGui::CalcTextSize(label).x + 2 * ImGui::GetStyle().FramePadding.x;
+            ImGui::SetCursorScreenPos({tileOrigin.x + available.x - width - 12,
+                                       tileOrigin.y + videoHeight - ImGui::GetFrameHeight() - 12});
+            if (ImGui::Button(label)) openElderCare(app, stream);
+        }
+        // Let zone handles own the mouse while editing.
         ImGui::SetCursorScreenPos(tileOrigin);
+        ImGui::BeginDisabled(editing);
         ImGui::InvisibleButton("##focus", ImVec2(available.x, videoHeight),
                                ImGuiButtonFlags_MouseButtonLeft);
         if (ImGui::IsItemHovered()) {
@@ -239,6 +276,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             ImGui::EndDragDropSource();
         }
 
+        ImGui::EndDisabled();
         // Footer: name on the left, live state and resolution on the right.
         ImGui::SetCursorScreenPos(ImVec2(tileOrigin.x + 8.0f, tileOrigin.y + videoHeight + 4.0f));
         ImGui::BeginGroup();
@@ -309,8 +347,18 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         // grid or leave ambiguity about which camera it would act on. Every
         // camera gets one: a lens with no motor behind it still has an alarm, a
         // light and a recording to start, and the pad leaves out the arrows.
-        if (focused && stream.texture.ready() && app.showCameraControls()) {
+        if (!editing && focused && stream.texture.ready() && app.showCameraControls()) {
             drawPtzOverlay(app, stream, tileOrigin.x, tileOrigin.y, available.x, videoHeight);
+        }
+        const auto alert = stream.care.detector.active();
+        if (alert != CareAlert::None) {
+            auto* draw = ImGui::GetWindowDrawList();
+            const float right = tileOrigin.x + available.x;
+            const auto red = IM_COL32(198, 22, 38, 255);
+            const auto pulse = std::fmod(ImGui::GetTime(), 1.) < .5 ? red : IM_COL32(255,204,50,255);
+            draw->AddRectFilled(tileOrigin, {right, tileOrigin.y + ImGui::GetFontSize() + 20}, red);
+            draw->AddText({tileOrigin.x + 12, tileOrigin.y + 10}, IM_COL32_WHITE, careLabel(alert));
+            draw->AddRect(tileOrigin, {right, tileOrigin.y + videoHeight}, pulse, 0, 7);
         }
     }
     ImGui::EndChild();

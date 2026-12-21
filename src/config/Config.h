@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/ElderCare.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -34,6 +36,7 @@ struct CameraConfig {
     // without renegotiating the session. Turning it off in config.json is the
     // escape hatch for a model that dislikes being asked.
     bool audio = true;
+    ElderCareConfig elderCare;
 
     // Display name that stays useful when a camera has no name set.
     [[nodiscard]] std::string label() const;

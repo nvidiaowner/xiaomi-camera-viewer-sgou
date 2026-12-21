@@ -44,6 +44,7 @@ VideoFrameTexture::~VideoFrameTexture() {
 }
 
 void VideoFrameTexture::reset() {
+    staging_.Reset();
     outputView_.Reset();
     processorOutput_.Reset();
     outputTexture_.Reset();
@@ -52,6 +53,43 @@ void VideoFrameTexture::reset() {
     width_ = 0;
     height_ = 0;
     inputFormat_ = DXGI_FORMAT_UNKNOWN;
+}
+
+bool VideoFrameTexture::readbackLuma(D3D11Context& gpu, std::vector<uint8_t>& pixels,
+                                    int& w, int& h) {
+    if (!ready()) return false;
+    UINT mip = 0;
+    w = static_cast<int>(width_);
+    h = static_cast<int>(height_);
+    while (w > 266) { // choose the nearer of two levels around 200 pixels
+        w /= 2;
+        h = h > 1 ? h / 2 : 1;
+        ++mip;
+    }
+    if (!staging_) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = w;
+        desc.Height = h;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(gpu.device()->CreateTexture2D(&desc, nullptr, staging_.GetAddressOf())))
+            return false;
+    }
+    pixels.resize(static_cast<size_t>(w) * h);
+    D3D11Context::ContextLock lock(gpu);
+    auto* ctx = gpu.context();
+    ctx->CopySubresourceRegion(staging_.Get(), 0, 0, 0, 0, outputTexture_.Get(), mip, nullptr);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(ctx->Map(staging_.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+    for (int y = 0; y < h; ++y) {
+        auto* p = static_cast<const uint8_t*>(mapped.pData) + y * mapped.RowPitch;
+        for (int x = 0; x < w; ++x, p += 4)
+            pixels[y*w+x] = static_cast<uint8_t>((77*p[2] + 150*p[1] + 29*p[0]) >> 8);
+    }
+    ctx->Unmap(staging_.Get(), 0);
+    return true;
 }
 
 bool VideoFrameTexture::ensurePipeline(D3D11Context& gpu, uint32_t width, uint32_t height,

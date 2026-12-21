@@ -5,6 +5,7 @@
 #include <dpapi.h>
 #include <shlobj.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 
@@ -14,9 +15,32 @@
 #include "util/Encoding.h"
 
 namespace xv {
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ElderCareConfig, enabled, bedZone, sitUpZone,
+    toiletFloorZone, threshold, sitSeconds, floorSeconds, scheduled, startMinute, endMinute,
+    sound, foreground, wav)
+
 namespace {
 
 using Json = nlohmann::json;
+
+ElderCareConfig readCare(const Json& entry) {
+    try {
+        auto c = entry.value("elderCare", ElderCareConfig{});
+        for (auto* zone : {&c.bedZone, &c.sitUpZone, &c.toiletFloorZone})
+            for (auto& point : *zone)
+                for (float& v : point) v = std::clamp(v, 0.f, 1.f);
+        for (int& percent : c.threshold) percent = std::clamp(percent, 1, 100);
+        c.sitSeconds = std::clamp(c.sitSeconds, 1, 60);
+        c.floorSeconds = std::clamp(c.floorSeconds, 1, 60);
+        c.startMinute = std::clamp(c.startMinute, 0, 1439);
+        c.endMinute = std::clamp(c.endMinute, 0, 1439);
+        return c;
+    } catch (const Json::exception& e) {
+        XV_WARN("Invalid elder care settings: {}", e.what());
+        return {};
+    }
+}
 using encoding::base64Decode;
 using encoding::base64Encode;
 
@@ -284,6 +308,7 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
             camera.quality = entry.value("quality", std::string{});
             camera.transport = entry.value("transport", std::string{});
             camera.enabled = entry.value("enabled", true);
+            camera.elderCare = readCare(entry);
             camera.audio = version >= kAudioVersion ? entry.value("audio", true) : true;
             if (!camera.did.empty()) {
                 config.cameras.push_back(std::move(camera));
@@ -358,6 +383,7 @@ bool AppConfig::save(const std::filesystem::path& path) const {
             {"transport", camera.transport},
             {"enabled", camera.enabled},
             {"audio", camera.audio},
+            {"elderCare", camera.elderCare},
         });
     }
     root["cameras"] = std::move(list);

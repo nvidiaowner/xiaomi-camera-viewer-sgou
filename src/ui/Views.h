@@ -1,10 +1,12 @@
 #pragma once
 
 #include <string>
+#include <cstdint>
 
 namespace xv {
 
 class App;
+enum class CareAlert;
 struct CameraStream;
 
 // Sign-in, including the captcha and two-step verification detours.
@@ -20,6 +22,12 @@ void drawConfigurationDialog(App& app);
 
 // The live video grid.
 void drawGridView(App& app);
+void pollElderCare(App& app);
+void drawElderCare(App& app);
+void openElderCare(App& app, CameraStream& stream);
+void saveElderCare(App& app, CameraStream& stream);
+const char* careLabel(CareAlert alert);
+uint32_t careColor(int zone);
 
 // Pan/tilt pad and presets, drawn over the focused tile.
 void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float width, float height);

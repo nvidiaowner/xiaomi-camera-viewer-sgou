@@ -1102,6 +1102,7 @@ int App::run(HINSTANCE instance, int showCommand) {
             pendingHeight_ = 0;
         }
 
+        pollElderCare(*this);
         if (occluded_) {
             // Nothing is visible, so yield instead of spinning on an empty
             // present that DXGI would reject anyway.
@@ -1219,6 +1220,7 @@ void App::frame() {
         drawConfigurationDialog(*this);
     }
 
+    drawElderCare(*this);
     ImGui::Render();
 
     constexpr float kClear[4] = {0.06f, 0.07f, 0.08f, 1.0f};
@@ -1371,6 +1373,16 @@ void App::drawMenuBar() {
         // get the camera to themselves.
         if (ImGui::BeginMenu(i18n::trId("Streams", "menu-streams").c_str(),
                              screen_ != Screen::Playback && screen_ != Screen::SdCard)) {
+            if (ImGui::BeginMenu(i18n::tr("Elder care"), !streams_.empty())) {
+                for (auto& stream : streams_) {
+                    ImGui::PushID(stream.get());
+                    if (ImGui::MenuItem(stream->config.label().c_str(), nullptr,
+                                        stream->config.elderCare.enabled))
+                        openElderCare(*this, *stream);
+                    ImGui::PopID();
+                }
+                ImGui::EndMenu();
+            }
             // "Restart", because it rebuilds the tiles from the camera list and
             // reconnects whatever is already running along with whatever is not.
             if (ImGui::MenuItem(i18n::tr("Restart all"))) {

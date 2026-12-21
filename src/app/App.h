@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "app/Frameless.h"
+#include "app/ElderCareAlarm.h"
 #include "app/CameraDiagnostics.h"
 #include "app/I18n.h"
 #include "app/ProgramUpdate.h"
@@ -63,9 +64,24 @@ private:
     bool running_ = false;
 };
 
+struct CareState {
+    ElderCare detector;
+    std::vector<uint8_t> pixels;
+    std::vector<std::pair<std::string, CareAlert>> history;
+    int64_t nextSample = 0;
+    int64_t lastSample = 0;
+    bool fresh = false;
+    bool panel = false;
+    bool editing = false;
+    bool focusAlert = false;
+    bool soundError = false;
+    bool saveError = false;
+};
+
 // One camera tile: its configuration, the worker feeding it, the texture it
 // draws from, and its settings client.
 struct CameraStream {
+    CareState care;
     CameraConfig config;
     std::unique_ptr<StreamWorker> worker;
     VideoFrameTexture texture;
@@ -168,6 +184,7 @@ public:
     AppConfig& config() { return config_; }
     ConfigurationDialogState& configurationDialog() { return configurationDialog_; }
     HWND windowHandle() const { return window_; }
+    ElderCareAlarm careAlarm;
     D3D11Context& gpu() { return gpu_; }
     std::vector<std::unique_ptr<CameraStream>>& streams() { return streams_; }
     std::vector<DiscoveredDevice>& devices() { return devices_; }
