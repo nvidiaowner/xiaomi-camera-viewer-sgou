@@ -18,8 +18,9 @@ namespace xv {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ElderCareConfig, enabled, bedZone, sitUpZone,
     toiletFloorZone, threshold, sitSeconds, floorSeconds, scheduled, startMinute, endMinute,
-    sound, foreground, wav, webhookUrl, webhookSchedules, autoClearOnReturn, returnClearSeconds,
-    autoStopSeconds, autoAlign, useOnnx, suppressCaregiver, showPose)
+    sound, foreground, wav, webhookEnabled, webhookUrl, webhookSchedules, webhookWakeTv,
+    webhookVolume, autoClearOnReturn, returnClearSeconds, autoStopSeconds, autoAlign, useOnnx,
+    suppressCaregiver, showPose)
 
 namespace {
 
@@ -56,6 +57,10 @@ ElderCareConfig readCare(const Json& entry) {
         c.floorSeconds = std::clamp(c.floorSeconds, 1, 60);
         c.returnClearSeconds = std::clamp(c.returnClearSeconds, 1, 60);
         c.autoStopSeconds = std::clamp(c.autoStopSeconds, 0, 300);
+        c.webhookVolume = std::clamp(c.webhookVolume, 5, 60);
+        if (!rawCare.contains("webhookEnabled") && !c.webhookUrl.empty()) {
+            c.webhookEnabled = true;
+        }
         c.startMinute = std::clamp(c.startMinute, 0, 1439);
         c.endMinute = std::clamp(c.endMinute, 0, 1439);
         return c;

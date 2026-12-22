@@ -55,7 +55,9 @@ Json telemetry(const LanCamera& cam) {
         {"suppressCaregiver", c.suppressCaregiver}, {"scheduled", c.scheduled},
         {"startMinute", c.startMinute}, {"endMinute", c.endMinute},
         {"sound", c.sound}, {"foreground", c.foreground}, {"customWav", !c.wav.empty()},
-        {"webhookEnabled", !c.webhookUrl.empty()}, {"webhookSchedules", c.webhookSchedules}
+        {"webhookEnabled", c.webhookEnabled && !c.webhookUrl.empty()},
+        {"webhookSchedules", c.webhookSchedules}, {"webhookWakeTv", c.webhookWakeTv},
+        {"webhookVolume", c.webhookVolume}
     };
     Json people = Json::array();
     for (const auto& person : cam.people) {

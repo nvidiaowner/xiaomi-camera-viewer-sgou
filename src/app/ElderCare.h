@@ -36,8 +36,11 @@ struct ElderCareConfig {
     bool sound = true;
     bool foreground = false;
     std::string wav;
+    bool webhookEnabled = false;
     std::string webhookUrl;
     std::string webhookSchedules; // Comma-separated "HH:MM-HH:MM" windows; empty = all day
+    bool webhookWakeTv = true;
+    int webhookVolume = 22;
 };
 
 enum class CareAlert { None, SitUp, ToiletOrOffBed };
@@ -67,6 +70,8 @@ public:
     void snooze(int64_t nowMs, int minutes);
     static bool scheduledNow(const ElderCareConfig& config, int minute);
     static bool inScheduleWindows(std::string_view windows, int minute);
+    static std::vector<std::pair<int, int>> parseScheduleWindows(std::string_view windows);
+    static std::string formatScheduleWindows(const std::vector<std::pair<int, int>>& windows);
 
     CareAlert active() const { return active_; }
     const auto& occupancy() const { return occupancy_; }

@@ -26,7 +26,7 @@ bool ElderCare::scheduledNow(const ElderCareConfig& c, int minute) {
         : minute >= c.startMinute || minute < c.endMinute;
 }
 
-bool ElderCare::inScheduleWindows(std::string_view windows, int minute) {
+std::vector<std::pair<int, int>> ElderCare::parseScheduleWindows(std::string_view windows) {
     auto parseClock = [](std::string_view text, int& out) -> bool {
         while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
         while (!text.empty() && text.back() == ' ') text.remove_suffix(1);
@@ -53,7 +53,7 @@ bool ElderCare::inScheduleWindows(std::string_view windows, int minute) {
         return true;
     };
 
-    bool anyValid = false;
+    std::vector<std::pair<int, int>> result;
     size_t pos = 0;
     while (pos < windows.size()) {
         auto end = windows.find_first_of(",;\n", pos);
@@ -70,7 +70,38 @@ bool ElderCare::inScheduleWindows(std::string_view windows, int minute) {
         int start = 0, finish = 0;
         if (!parseClock(token.substr(0, dash), start) || !parseClock(token.substr(dash + 1), finish))
             continue;
-        anyValid = true;
+        result.emplace_back(start, finish);
+    }
+    return result;
+}
+
+std::string ElderCare::formatScheduleWindows(const std::vector<std::pair<int, int>>& windows) {
+    auto fmt = [](int minute) {
+        minute = std::clamp(minute, 0, 1439);
+        const int h = minute / 60, m = minute % 60;
+        char buf[8];
+        buf[0] = static_cast<char>('0' + h / 10);
+        buf[1] = static_cast<char>('0' + h % 10);
+        buf[2] = ':';
+        buf[3] = static_cast<char>('0' + m / 10);
+        buf[4] = static_cast<char>('0' + m % 10);
+        buf[5] = '\0';
+        return std::string(buf);
+    };
+    std::string out;
+    for (size_t i = 0; i < windows.size(); ++i) {
+        if (i > 0) out += ',';
+        out += fmt(windows[i].first);
+        out += '-';
+        out += fmt(windows[i].second);
+    }
+    return out;
+}
+
+bool ElderCare::inScheduleWindows(std::string_view windows, int minute) {
+    const auto parsed = parseScheduleWindows(windows);
+    if (parsed.empty()) return true;
+    for (const auto& [start, finish] : parsed) {
         if (start == finish) return true;
         if (start < finish) {
             if (minute >= start && minute < finish) return true;
@@ -78,7 +109,7 @@ bool ElderCare::inScheduleWindows(std::string_view windows, int minute) {
             if (minute >= start || minute < finish) return true;
         }
     }
-    return !anyValid;
+    return false;
 }
 
 bool ElderCare::Zone::held(bool present, int seconds, int64_t now, int64_t evidenceSequence,

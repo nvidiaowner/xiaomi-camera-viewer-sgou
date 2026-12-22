@@ -90,6 +90,8 @@ void sendCareWebhook(App& app, const CameraStream& stream, int index, CareAlert 
     nlohmann::json payload{
         {"event", eventName},
         {"highRisk", highRisk},
+        {"wakeTv", config.webhookWakeTv},
+        {"volume", config.webhookVolume},
         {"camera", stream.config.label()},
         {"cameraIndex", index},
         {"time", timestamp},
@@ -139,7 +141,8 @@ void sampleCamera(App& app, CameraStream& stream, int index, int64_t now) {
     state.history.emplace_back(timestamp, raised);
     if (state.history.size() > 50) state.history.erase(state.history.begin());
     if (state.detector.returned() || state.detector.autoStopped()) return;
-    if (!config.webhookUrl.empty() && ElderCare::inScheduleWindows(config.webhookSchedules, localMin)) {
+    if (config.webhookEnabled && !config.webhookUrl.empty() &&
+        ElderCare::inScheduleWindows(config.webhookSchedules, localMin)) {
         sendCareWebhook(app, stream, index, raised, timestamp, false);
     }
     state.focusAlert = true;
@@ -354,28 +357,88 @@ void drawPanel(App& app, CameraStream& stream, int index) {
         ImGui::EndDisabled();
         if (state.soundError) ImGui::TextWrapped("%s", i18n::tr("Cannot play sound. Check the WAV file and audio device."));
         ImGui::SeparatorText(i18n::tr("Home Assistant / Webhook"));
-        char webhookBuf[1024]{};
-        std::snprintf(webhookBuf, sizeof(webhookBuf), "%s", c.webhookUrl.c_str());
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputTextWithHint("##webhook-url", i18n::tr("Webhook URL (e.g. http://192.168.1.82/api/webhook/elder_care_alert)"), webhookBuf, sizeof(webhookBuf))) {
-            c.webhookUrl = webhookBuf;
-            changed = true;
+        changed |= ImGui::Checkbox(i18n::tr("Enable Home Assistant push"), &c.webhookEnabled);
+        if (c.webhookEnabled) {
+            char webhookBuf[1024]{};
+            std::snprintf(webhookBuf, sizeof(webhookBuf), "%s", c.webhookUrl.c_str());
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputTextWithHint("##webhook-url",
+                i18n::tr("Webhook URL (e.g. http://192.168.1.82/api/webhook/elder_care_alert)"),
+                webhookBuf, sizeof(webhookBuf))) {
+                c.webhookUrl = webhookBuf;
+                changed = true;
+            }
+            changed |= ImGui::Checkbox(i18n::tr("Wake TV on high-risk alert"), &c.webhookWakeTv);
+            ImGui::SetNextItemWidth(190);
+            changed |= ImGui::SliderInt(i18n::tr("Soundbar alert volume"), &c.webhookVolume,
+                                        5, 60, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+
+            auto windows = ElderCare::parseScheduleWindows(c.webhookSchedules);
+            bool windowsChanged = false;
+            if (windows.empty()) {
+                ImGui::TextDisabled("%s", i18n::tr("Push hours: all day (add windows below to restrict)"));
+            } else {
+                ImGui::TextUnformatted(i18n::tr("Push time windows (supports overnight):"));
+                int removeIndex = -1;
+                for (int wi = 0; wi < static_cast<int>(windows.size()); ++wi) {
+                    ImGui::PushID(wi);
+                    auto& [wStart, wEnd] = windows[wi];
+                    wStart = std::clamp(wStart, 0, 1439);
+                    wEnd = std::clamp(wEnd, 0, 1439);
+                    ImGui::SetNextItemWidth(110);
+                    windowsChanged |= timeSlider("##wstart", wStart);
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted("-");
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(110);
+                    windowsChanged |= timeSlider("##wend", wEnd);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(i18n::tr("Remove"))) removeIndex = wi;
+                    ImGui::PopID();
+                }
+                if (removeIndex >= 0) {
+                    windows.erase(windows.begin() + removeIndex);
+                    windowsChanged = true;
+                }
+            }
+            ImGui::BeginDisabled(windows.size() >= 6);
+            if (ImGui::SmallButton(i18n::tr("+ Add time window"))) {
+                constexpr std::pair<int, int> presets[] = {
+                    {8 * 60, 12 * 60}, {14 * 60, 18 * 60}, {21 * 60, 7 * 60},
+                    {12 * 60, 14 * 60}, {18 * 60, 21 * 60}, {7 * 60, 8 * 60}
+                };
+                windows.push_back(presets[windows.size() % std::size(presets)]);
+                windowsChanged = true;
+            }
+            ImGui::EndDisabled();
+            if (!windows.empty()) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton(i18n::tr("All day"))) {
+                    windows.clear();
+                    windowsChanged = true;
+                }
+            }
+            if (windowsChanged) {
+                c.webhookSchedules = ElderCare::formatScheduleWindows(windows);
+                changed = true;
+            }
+
+            ImGui::BeginDisabled(c.webhookUrl.empty());
+            if (ImGui::Button(i18n::tr("Test sit-up push"))) {
+                SYSTEMTIME time{};
+                GetLocalTime(&time);
+                const auto ts = std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond);
+                sendCareWebhook(app, stream, index, CareAlert::SitUp, ts, true);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(i18n::tr("Test high-risk push"))) {
+                SYSTEMTIME time{};
+                GetLocalTime(&time);
+                const auto ts = std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond);
+                sendCareWebhook(app, stream, index, CareAlert::ToiletOrOffBed, ts, true);
+            }
+            ImGui::EndDisabled();
         }
-        char schedBuf[512]{};
-        std::snprintf(schedBuf, sizeof(schedBuf), "%s", c.webhookSchedules.c_str());
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputTextWithHint("##webhook-schedules", i18n::tr("Push hours (multi-window, e.g. 08:00-12:00,14:00-22:00; blank = all day)"), schedBuf, sizeof(schedBuf))) {
-            c.webhookSchedules = schedBuf;
-            changed = true;
-        }
-        ImGui::BeginDisabled(c.webhookUrl.empty());
-        if (ImGui::Button(i18n::tr("Test webhook"))) {
-            SYSTEMTIME time{};
-            GetLocalTime(&time);
-            const auto ts = std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond);
-            sendCareWebhook(app, stream, index, CareAlert::SitUp, ts, true);
-        }
-        ImGui::EndDisabled();
         if (changed) saveElderCare(app, stream);
         if (state.saveError) ImGui::TextWrapped("%s", i18n::tr("Could not save the configuration. See the application log for details."));
         if (ImGui::CollapsingHeader(i18n::tr("LAN diagnostics"))) drawLanDebugSettings(app);

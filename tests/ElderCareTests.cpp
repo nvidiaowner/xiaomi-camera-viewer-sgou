@@ -35,21 +35,29 @@ void configRoundTrip() {
     c.sitUpZone[0] = {.28f, .15f};
     c.threshold[2] = 7;
     c.wav = "my sound.wav";
+    c.webhookEnabled = true;
     c.webhookUrl = "http://192.168.1.82/api/webhook/elder_care_alert";
     c.webhookSchedules = "08:00-12:00,14:00-22:00";
+    c.webhookWakeTv = false;
+    c.webhookVolume = 30;
     check(app.save(path), "save");
     auto restored = AppConfig::load(path);
     std::filesystem::remove(path);
     const auto& saved = restored.cameras.at(0).elderCare;
     check(saved.enabled && saved.scheduled && saved.startMinute == 1305 &&
           saved.sitUpZone == c.sitUpZone && saved.threshold == c.threshold &&
-          saved.wav == c.wav && saved.webhookUrl == c.webhookUrl &&
-          saved.webhookSchedules == c.webhookSchedules && saved.useOnnx &&
+          saved.wav == c.wav && saved.webhookEnabled && saved.webhookUrl == c.webhookUrl &&
+          saved.webhookSchedules == c.webhookSchedules && !saved.webhookWakeTv &&
+          saved.webhookVolume == 30 && saved.useOnnx &&
           saved.suppressCaregiver && saved.showPose &&
           !saved.autoAlign && !saved.autoClearOnReturn && saved.returnClearSeconds == 8 &&
           saved.autoStopSeconds == 35, "per-camera config");
 
-    // Multi-window webhook schedule parsing (empty = all day, multiple windows, overnight)
+    // Multi-window webhook schedule parsing & formatting round-trip
+    const auto parsed = ElderCare::parseScheduleWindows("08:00-12:00, 14:00-18:30; 22:00-07:00");
+    check(parsed.size() == 3 &&
+          ElderCare::formatScheduleWindows(parsed) == "08:00-12:00,14:00-18:30,22:00-07:00",
+          "schedule round trip");
     check(ElderCare::inScheduleWindows("", 120), "empty schedule all day");
     check(ElderCare::inScheduleWindows("08:00-12:00, 14:00-18:30", 8*60), "window 1 start");
     check(!ElderCare::inScheduleWindows("08:00-12:00, 14:00-18:30", 12*60), "window 1 end exclusive");
