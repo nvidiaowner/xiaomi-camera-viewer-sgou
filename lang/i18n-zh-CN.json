@@ -786,6 +786,10 @@
     "{} changed video format during the global recording": "{} 在全局录制期间视频格式发生变化",
     "Caregiver present": "看护人在场（已暂停报警）",
     "Auto-stop alert (s)": "自动停止报警 (秒)",
-    "Manual": "手动停止"
+    "Manual": "手动停止",
+    "Home Assistant / Webhook": "Home Assistant / Webhook 联动",
+    "Webhook URL (e.g. http://192.168.1.82/api/webhook/elder_care_alert)": "Webhook 地址（例如 http://192.168.1.82/api/webhook/elder_care_alert）",
+    "Push hours (multi-window, e.g. 08:00-12:00,14:00-22:00; blank = all day)": "推送时段（支持多段，如 08:00-12:00,14:00-22:00；留空为全天）",
+    "Test webhook": "测试推送"
   }
 }

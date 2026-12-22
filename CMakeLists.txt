@@ -172,6 +172,7 @@ add_custom_target(bridge DEPENDS "${BRIDGE_DLL}")
 add_executable(XiaomiViewer WIN32
     src/app/ElderCare.cpp
     src/app/ElderCareAlarm.cpp
+    src/app/ElderCareWebhook.cpp
     src/app/LanDebugServer.cpp
     src/ui/ElderCareView.cpp
     src/main.cpp
@@ -255,6 +256,7 @@ target_link_libraries(XiaomiViewer PRIVATE
     crypt32        # DPAPI, for the account token at rest
     advapi32       # Windows font catalog registry
     windowscodecs  # WIC captcha decoding and LAN preview JPEG encoding
+    winhttp        # Asynchronous Home Assistant / LAN webhook alerts
     winmm
     ws2_32
     ole32          # WASAPI, to play the camera's audio
@@ -301,6 +303,10 @@ add_custom_command(TARGET XiaomiViewer POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/camera-diagnostics.md" "$<TARGET_FILE_DIR:XiaomiViewer>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/lang/i18n-zh-CN.json" "$<TARGET_FILE_DIR:XiaomiViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/alert-sit.mp3" "$<TARGET_FILE_DIR:XiaomiViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/alert-floor.mp3" "$<TARGET_FILE_DIR:XiaomiViewer>"
     COMMENT "Staging runtime dependencies next to XiaomiViewer")
 
 set(STAGE_COMMANDS
@@ -317,7 +323,11 @@ set(STAGE_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/camera-diagnostics.md" "$<TARGET_FILE_DIR:XiaomiViewer>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/lang/i18n-zh-CN.json" "$<TARGET_FILE_DIR:XiaomiViewer>")
+        "${CMAKE_CURRENT_SOURCE_DIR}/lang/i18n-zh-CN.json" "$<TARGET_FILE_DIR:XiaomiViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/alert-sit.mp3" "$<TARGET_FILE_DIR:XiaomiViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/alert-floor.mp3" "$<TARGET_FILE_DIR:XiaomiViewer>")
 
 foreach(dll avcodec-63 avformat-63 avutil-61 swresample-7)
     list(APPEND STAGE_COMMANDS
@@ -333,6 +343,8 @@ add_custom_target(stage_runtime ALL
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/update-program.ps1"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/camera-diagnostics.md"
         "${CMAKE_CURRENT_SOURCE_DIR}/lang/i18n-zh-CN.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/alert-sit.mp3"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/alert-floor.mp3"
     COMMENT "Staging runtime dependencies")
 
 add_dependencies(stage_runtime XiaomiViewer)

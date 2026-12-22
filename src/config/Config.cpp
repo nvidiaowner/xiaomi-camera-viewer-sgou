@@ -18,8 +18,8 @@ namespace xv {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ElderCareConfig, enabled, bedZone, sitUpZone,
     toiletFloorZone, threshold, sitSeconds, floorSeconds, scheduled, startMinute, endMinute,
-    sound, foreground, wav, autoClearOnReturn, returnClearSeconds, autoStopSeconds, autoAlign,
-    useOnnx, suppressCaregiver, showPose)
+    sound, foreground, wav, webhookUrl, webhookSchedules, autoClearOnReturn, returnClearSeconds,
+    autoStopSeconds, autoAlign, useOnnx, suppressCaregiver, showPose)
 
 namespace {
 

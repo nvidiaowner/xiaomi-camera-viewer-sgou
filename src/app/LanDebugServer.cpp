@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <nlohmann/json.hpp>
 
 namespace xv {
@@ -52,7 +54,8 @@ Json telemetry(const LanCamera& cam) {
         {"autoAlign", c.autoAlign}, {"useOnnx", c.useOnnx}, {"showPose", c.showPose},
         {"suppressCaregiver", c.suppressCaregiver}, {"scheduled", c.scheduled},
         {"startMinute", c.startMinute}, {"endMinute", c.endMinute},
-        {"sound", c.sound}, {"foreground", c.foreground}, {"customWav", !c.wav.empty()}
+        {"sound", c.sound}, {"foreground", c.foreground}, {"customWav", !c.wav.empty()},
+        {"webhookEnabled", !c.webhookUrl.empty()}, {"webhookSchedules", c.webhookSchedules}
     };
     Json people = Json::array();
     for (const auto& person : cam.people) {
@@ -238,6 +241,7 @@ struct Client {
     size_t sent = 0;
     size_t camera = 0;
     bool streaming = false;
+    bool headOnly = false;
     ULONGLONG nextFrame = 0;
     ULONGLONG deadline = GetTickCount64() + 4000;
 };
@@ -247,58 +251,119 @@ struct CachedJpeg {
     std::string bytes;
 };
 
-std::string response(std::string_view code, std::string_view type, std::string_view body) {
-    return std::format("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n"
-                       "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\n"
-                       "Connection: close\r\n{}\r\n",code,type,body.size(),
-                       code.starts_with("405") ? "Allow: GET\r\n" : "")
-        + std::string(body);
+constexpr std::string_view kDlnaJpegHeaders =
+    "Accept-Ranges: bytes\r\n"
+    "Access-Control-Allow-Origin: *\r\n"
+    "transferMode.dlna.org: Interactive\r\n"
+    "contentFeatures.dlna.org: DLNA.ORG_PN=JPEG_MED;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00f00000000000000000000000000000\r\n";
+
+constexpr std::string_view kDlnaMp3Headers =
+    "Accept-Ranges: bytes\r\n"
+    "Access-Control-Allow-Origin: *\r\n"
+    "transferMode.dlna.org: Streaming\r\n"
+    "contentFeatures.dlna.org: DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n";
+
+std::string loadSiblingAsset(std::wstring_view filename) {
+    std::wstring exe(32768, L'\0');
+    exe.resize(GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size())));
+    const auto path = std::filesystem::path(exe).parent_path() / filename;
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return {};
+    const auto size = in.tellg();
+    if (size <= 0 || size > 8 * 1024 * 1024) return {};
+    in.seekg(0, std::ios::beg);
+    std::string bytes(static_cast<size_t>(size), '\0');
+    if (!in.read(bytes.data(), size)) return {};
+    return bytes;
+}
+
+std::string response(std::string_view code, std::string_view type, std::string_view body,
+                     bool headOnly = false, std::string_view extraHeaders = {}) {
+    std::string out = std::format("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n"
+                                  "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\n"
+                                  "Connection: close\r\n{}{}\r\n",
+                                  code, type, body.size(),
+                                  code.starts_with("405") ? "Allow: GET, HEAD\r\n" : "",
+                                  extraHeaders);
+    if (!headOnly) out.append(body);
+    return out;
+}
+
+bool parseCameraQuery(std::string_view query, size_t& camera) {
+    if (query.empty()) return true;
+    if (query.front() == '?') query.remove_prefix(1);
+    while (!query.empty()) {
+        const auto amp = query.find('&');
+        const auto part = amp == std::string_view::npos ? query : query.substr(0, amp);
+        query = amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
+        if (part.empty()) continue;
+        if (part.starts_with("camera=")) {
+            const auto val = part.substr(7);
+            const auto [ptr, ec] = std::from_chars(val.data(), val.data() + val.size(), camera);
+            if (ec != std::errc{} || ptr != val.data() + val.size()) return false;
+        }
+        // Ignore cache-busting parameters like t=... used by DLNA / Cast clients.
+    }
+    return true;
 }
 
 void route(Client& client, const Cameras& cameras) {
     constexpr auto text = "text/plain";
     const std::string_view line(client.request.data(), client.request.find("\r\n"));
-    if (!line.starts_with("GET ")) {
-        client.output = response("405 Method Not Allowed",text,{});
+    size_t targetStart = 0;
+    if (line.starts_with("GET ")) {
+        targetStart = 4;
+        client.headOnly = false;
+    } else if (line.starts_with("HEAD ")) {
+        targetStart = 5;
+        client.headOnly = true;
+    } else {
+        client.output = response("405 Method Not Allowed", text, {});
         return;
     }
-    const auto end = line.find(' ',4);
+    const auto end = line.find(' ', targetStart);
     if (end == line.npos) {
-        client.output = response("400 Bad Request",text,{});
+        client.output = response("400 Bad Request", text, {}, client.headOnly);
         return;
     }
-    const auto target = line.substr(4,end-4);
-    const auto path = target.substr(0,target.find('?'));
+    const auto target = line.substr(targetStart, end - targetStart);
+    const auto path = target.substr(0, target.find('?'));
     if (path == "/") {
-        client.output = response("200 OK","text/html; charset=utf-8",dashboard());
+        client.output = response("200 OK", "text/html; charset=utf-8", dashboard(), client.headOnly);
     } else if (path == "/api/status") {
-        client.output = response("200 OK","application/json",statusJson(cameras));
-    } else if (path == "/api/snapshot" || path == "/api/stream") {
-        auto query = target.substr(path.size());
-        if (!query.empty()) {
-            if (!query.starts_with("?camera=")) {
-                client.output = response("400 Bad Request",text,{});
-                return;
-            }
-            query.remove_prefix(8);
-            const auto [ptr, ec] = std::from_chars(query.data(),query.data()+query.size(),client.camera);
-            if (ec != std::errc{} || ptr != query.data()+query.size()) {
-                client.output = response("400 Bad Request",text,{});
-                return;
-            }
+        client.output = response("200 OK", "application/json", statusJson(cameras), client.headOnly);
+    } else if (path == "/api/alert-sit.mp3" || path == "/api/alert-floor.mp3") {
+        const auto bytes = loadSiblingAsset(path == "/api/alert-sit.mp3" ? L"alert-sit.mp3" : L"alert-floor.mp3");
+        if (bytes.empty()) {
+            client.output = response("404 Not Found", text, {}, client.headOnly);
+        } else {
+            client.output = response("200 OK", "audio/mpeg", bytes, client.headOnly, kDlnaMp3Headers);
+        }
+    } else if (path == "/api/snapshot" || path == "/api/snapshot.jpg" || path == "/api/stream") {
+        const auto query = target.substr(path.size());
+        if (!parseCameraQuery(query, client.camera)) {
+            client.output = response("400 Bad Request", text, {}, client.headOnly);
+            return;
         }
         if (client.camera >= cameras.size()) {
-            client.output = response(cameras.empty() ? "503 Service Unavailable" : "404 Not Found",text,{});
+            client.output = response(cameras.empty() ? "503 Service Unavailable" : "404 Not Found",
+                                     text, {}, client.headOnly);
         } else if (!cameras[client.camera].frame) {
-            client.output = response("503 Service Unavailable",text,{});
+            client.output = response("503 Service Unavailable", text, {}, client.headOnly);
         } else if (path == "/api/stream") {
-            client.streaming = true;
-            client.output = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
-                            "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\n"
-                            "Connection: close\r\n\r\n";
+            if (client.headOnly) {
+                client.output = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+                                "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\n"
+                                "Connection: close\r\n\r\n";
+            } else {
+                client.streaming = true;
+                client.output = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+                                "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\n"
+                                "Connection: close\r\n\r\n";
+            }
         }
     } else {
-        client.output = response("404 Not Found",text,{});
+        client.output = response("404 Not Found", text, {}, client.headOnly);
     }
 }
 
@@ -334,7 +399,7 @@ bool service(Client& client, const Cameras& cameras, std::vector<CachedJpeg>& ca
                                         saved.bytes.size()) + saved.bytes + "\r\n";
             client.nextFrame = now + kFrameMs;
         } else {
-            client.output = response("200 OK","image/jpeg",saved.bytes);
+            client.output = response("200 OK", "image/jpeg", saved.bytes, client.headOnly, kDlnaJpegHeaders);
         }
     }
     const int sent = send(client.socket,client.output.data()+client.sent,

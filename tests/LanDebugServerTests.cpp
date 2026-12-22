@@ -119,6 +119,8 @@ void endpoints() {
     cam.streamState = "Live";
     cam.config.enabled = true;
     cam.config.wav = "private-file-name.wav";
+    cam.config.webhookUrl = "http://192.168.1.82/api/webhook/secret-token-id";
+    cam.config.webhookSchedules = "08:00-12:00,14:00-22:00";
     cam.activeAlert = CareAlert::SitUp;
     cam.evidence = {1,CarePose::SitUp};
     cam.people.push_back({.4f,.5f,.55f,.8f,.9f,{},CarePose::SitUp});
@@ -140,7 +142,9 @@ void endpoints() {
     const auto reply = fetch(port,"/api/status");
     check(reply.starts_with("HTTP/1.1 200") && reply.find("application/json") != reply.npos,
           "status response");
-    check(reply.find("private-file-name") == reply.npos && reply.find("token") == reply.npos &&
+    check(reply.find("private-file-name") == reply.npos &&
+          reply.find("secret-token-id") == reply.npos &&
+          reply.find("token") == reply.npos &&
           reply.find("account") == reply.npos, "no credentials or local paths");
     const auto doc = nlohmann::json::parse(body(reply));
     const auto& first = doc.at("cameras").at(0);
@@ -157,12 +161,21 @@ void endpoints() {
     const auto jpeg = body(image);
     check(image.find("Content-Type: image/jpeg") != image.npos &&
           jpeg.starts_with("\xff\xd8\xff") && jpeg.ends_with("\xff\xd9"), "JPEG");
+    const auto headImg = fetch(port,"/api/snapshot.jpg?camera=0&t=12345","HEAD");
+    check(headImg.starts_with("HTTP/1.1 200") &&
+          headImg.find("Content-Type: image/jpeg") != headImg.npos &&
+          headImg.find("transferMode.dlna.org: Interactive") != headImg.npos &&
+          body(headImg).empty(), "DLNA HEAD snapshot.jpg");
+    const auto getJpg = fetch(port,"/api/snapshot.jpg?camera=0&t=12345","GET");
+    check(getJpg.starts_with("HTTP/1.1 200") && body(getJpg) == jpeg, "DLNA GET snapshot.jpg");
     const auto sof = jpeg.find("\xff\xc0");
     check(sof != jpeg.npos && jpeg.substr(sof+5,4) == "\x01\x68\x02\x80", "640x360 JPEG");
     check(fetch(port,"/api/snapshot?camera=1").starts_with("HTTP/1.1 503"), "camera selection");
     check(fetch(port,"/api/snapshot?camera=-1").starts_with("HTTP/1.1 400"), "invalid index");
     check(fetch(port,"/api/stream?camera=2").starts_with("HTTP/1.1 404"), "missing camera");
-    check(fetch(port,"/api/status","POST").starts_with("HTTP/1.1 405"), "read only");
+    const auto postReply = fetch(port,"/api/status","POST");
+    check(postReply.starts_with("HTTP/1.1 405") &&
+          postReply.find("Allow: GET, HEAD") != postReply.npos, "read only");
 
     SOCKET stream = request(port,"GET","/api/stream?camera=0");
     std::string parts;

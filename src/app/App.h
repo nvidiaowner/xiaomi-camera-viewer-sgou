@@ -16,6 +16,7 @@
 #include "app/Frameless.h"
 #include "app/ElderCareAlarm.h"
 #include "app/ElderCareOnnx.h"
+#include "app/ElderCareWebhook.h"
 #include "app/LanDebugServer.h"
 #include "app/CameraDiagnostics.h"
 #include "app/I18n.h"
@@ -199,6 +200,7 @@ public:
     ConfigurationDialogState& configurationDialog() { return configurationDialog_; }
     HWND windowHandle() const { return window_; }
     ElderCareAlarm careAlarm;
+    ElderCareWebhook careWebhook;
     LanDebugServer lanDebug;
     int lanPortDraft = 0;
     bool lanSaveError = false;

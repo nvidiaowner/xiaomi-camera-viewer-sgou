@@ -26,6 +26,61 @@ bool ElderCare::scheduledNow(const ElderCareConfig& c, int minute) {
         : minute >= c.startMinute || minute < c.endMinute;
 }
 
+bool ElderCare::inScheduleWindows(std::string_view windows, int minute) {
+    auto parseClock = [](std::string_view text, int& out) -> bool {
+        while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
+        while (!text.empty() && text.back() == ' ') text.remove_suffix(1);
+        const auto colon = text.find(':');
+        if (colon == std::string_view::npos || colon == 0 || colon + 1 >= text.size()) return false;
+        auto parseDigits = [](std::string_view part, int& value) -> bool {
+            if (part.empty() || part.size() > 2) return false;
+            value = 0;
+            for (char ch : part) {
+                if (ch < '0' || ch > '9') return false;
+                value = value * 10 + (ch - '0');
+            }
+            return true;
+        };
+        int h = 0, m = 0;
+        if (!parseDigits(text.substr(0, colon), h) || !parseDigits(text.substr(colon + 1), m))
+            return false;
+        if (h == 24 && m == 0) {
+            out = 1440;
+            return true;
+        }
+        if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+        out = h * 60 + m;
+        return true;
+    };
+
+    bool anyValid = false;
+    size_t pos = 0;
+    while (pos < windows.size()) {
+        auto end = windows.find_first_of(",;\n", pos);
+        if (end == std::string_view::npos) end = windows.size();
+        auto token = windows.substr(pos, end - pos);
+        pos = end + 1;
+        while (!token.empty() && (token.front() == ' ' || token.front() == '\t' || token.front() == '\r'))
+            token.remove_prefix(1);
+        while (!token.empty() && (token.back() == ' ' || token.back() == '\t' || token.back() == '\r'))
+            token.remove_suffix(1);
+        if (token.empty()) continue;
+        const auto dash = token.find('-');
+        if (dash == std::string_view::npos) continue;
+        int start = 0, finish = 0;
+        if (!parseClock(token.substr(0, dash), start) || !parseClock(token.substr(dash + 1), finish))
+            continue;
+        anyValid = true;
+        if (start == finish) return true;
+        if (start < finish) {
+            if (minute >= start && minute < finish) return true;
+        } else {
+            if (minute >= start || minute < finish) return true;
+        }
+    }
+    return !anyValid;
+}
+
 bool ElderCare::Zone::held(bool present, int seconds, int64_t now, int64_t evidenceSequence,
                            int minConfirmations) {
     if (!present) {

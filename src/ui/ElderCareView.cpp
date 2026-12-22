@@ -1,6 +1,7 @@
 #include "ui/Views.h"
 
 #include <imgui.h>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <format>
@@ -75,7 +76,35 @@ void startPose(App& app, CameraStream& stream, int64_t now) {
     });
 }
 
-void sampleCamera(App& app, CameraStream& stream, int64_t now) {
+void sendCareWebhook(App& app, const CameraStream& stream, int index, CareAlert alert,
+                     const std::string& timestamp, bool isTest) {
+    const auto& config = stream.config.elderCare;
+    if (config.webhookUrl.empty()) return;
+    const auto lanStatus = app.lanDebug.status();
+    std::string baseUrl = lanStatus.urls.empty() ? std::string{} : lanStatus.urls.front();
+    if (!baseUrl.empty() && baseUrl.back() == '/') baseUrl.pop_back();
+    const char* eventName = isTest ? "Test"
+        : alert == CareAlert::ToiletOrOffBed ? "ToiletOrOffBed"
+        : alert == CareAlert::SitUp ? "SitUp" : "None";
+    const bool highRisk = alert == CareAlert::ToiletOrOffBed;
+    nlohmann::json payload{
+        {"event", eventName},
+        {"highRisk", highRisk},
+        {"camera", stream.config.label()},
+        {"cameraIndex", index},
+        {"time", timestamp},
+        {"personCount", stream.care.evidence.personCount},
+    };
+    if (!baseUrl.empty()) {
+        payload["snapshotUrl"] = std::format("{}/api/snapshot.jpg?camera={}", baseUrl, index);
+        payload["audioUrl"] = std::format("{}/api/{}", baseUrl,
+                                          highRisk ? "alert-floor.mp3" : "alert-sit.mp3");
+    }
+    app.careWebhook.send(config.webhookUrl,
+                         payload.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+}
+
+void sampleCamera(App& app, CameraStream& stream, int index, int64_t now) {
     auto& state = stream.care;
     auto& config = stream.config.elderCare;
     state.nextSample = now + 200;
@@ -97,18 +126,22 @@ void sampleCamera(App& app, CameraStream& stream, int64_t now) {
     }
     state.lastSample = now;
     pollPose(state, config, now);
+    const int localMin = minuteOfDay();
     const auto raised = state.detector.sample(config, state.pixels, state.bgra, w, h, now,
-                                              minuteOfDay(), state.evidence);
+                                              localMin, state.evidence);
     if (!state.detector.accepted()) return;
     startPose(app, stream, now);
     if (raised == CareAlert::None && !state.detector.returned() && !state.detector.autoStopped()) return;
 
     SYSTEMTIME time{};
     GetLocalTime(&time);
-    state.history.emplace_back(std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute,
-                                           time.wSecond), raised);
+    const auto timestamp = std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond);
+    state.history.emplace_back(timestamp, raised);
     if (state.history.size() > 50) state.history.erase(state.history.begin());
     if (state.detector.returned() || state.detector.autoStopped()) return;
+    if (!config.webhookUrl.empty() && ElderCare::inScheduleWindows(config.webhookSchedules, localMin)) {
+        sendCareWebhook(app, stream, index, raised, timestamp, false);
+    }
     state.focusAlert = true;
     if (config.foreground) {
         HWND window = app.windowHandle();
@@ -320,6 +353,29 @@ void drawPanel(App& app, CameraStream& stream, int index) {
         }
         ImGui::EndDisabled();
         if (state.soundError) ImGui::TextWrapped("%s", i18n::tr("Cannot play sound. Check the WAV file and audio device."));
+        ImGui::SeparatorText(i18n::tr("Home Assistant / Webhook"));
+        char webhookBuf[1024]{};
+        std::snprintf(webhookBuf, sizeof(webhookBuf), "%s", c.webhookUrl.c_str());
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputTextWithHint("##webhook-url", i18n::tr("Webhook URL (e.g. http://192.168.1.82/api/webhook/elder_care_alert)"), webhookBuf, sizeof(webhookBuf))) {
+            c.webhookUrl = webhookBuf;
+            changed = true;
+        }
+        char schedBuf[512]{};
+        std::snprintf(schedBuf, sizeof(schedBuf), "%s", c.webhookSchedules.c_str());
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputTextWithHint("##webhook-schedules", i18n::tr("Push hours (multi-window, e.g. 08:00-12:00,14:00-22:00; blank = all day)"), schedBuf, sizeof(schedBuf))) {
+            c.webhookSchedules = schedBuf;
+            changed = true;
+        }
+        ImGui::BeginDisabled(c.webhookUrl.empty());
+        if (ImGui::Button(i18n::tr("Test webhook"))) {
+            SYSTEMTIME time{};
+            GetLocalTime(&time);
+            const auto ts = std::format("{:02}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond);
+            sendCareWebhook(app, stream, index, CareAlert::SitUp, ts, true);
+        }
+        ImGui::EndDisabled();
         if (changed) saveElderCare(app, stream);
         if (state.saveError) ImGui::TextWrapped("%s", i18n::tr("Could not save the configuration. See the application log for details."));
         if (ImGui::CollapsingHeader(i18n::tr("LAN diagnostics"))) drawLanDebugSettings(app);
@@ -392,15 +448,20 @@ void pollElderCare(App& app) {
     const auto now = nowMs();
     CareAlert highest{};
     const std::string* wav = nullptr;
+    int index = 0;
     for (auto& stream : app.streams()) {
         const auto& c = stream->config.elderCare;
-        if (!c.enabled) continue;
+        if (!c.enabled) {
+            ++index;
+            continue;
+        }
         auto& state = stream->care;
-        if (stream->worker && now >= state.nextSample) sampleCamera(app, *stream, now);
+        if (stream->worker && now >= state.nextSample) sampleCamera(app, *stream, index, now);
         if (c.sound && state.detector.active() > highest) {
             highest = state.detector.active();
             wav = &c.wav;
         }
+        ++index;
     }
     app.careAlarm.update(highest, wav ? *wav : std::string{});
     if (app.config().lanDebugEnabled && now >= app.nextLanUpdate) {
