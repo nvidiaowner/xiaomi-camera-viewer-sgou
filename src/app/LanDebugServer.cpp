@@ -280,11 +280,13 @@ std::string loadSiblingAsset(std::wstring_view filename) {
 }
 
 std::string response(std::string_view code, std::string_view type, std::string_view body,
-                     bool headOnly = false, std::string_view extraHeaders = {}) {
+                     bool headOnly = false, std::string_view extraHeaders = {},
+                     bool crossOriginResource = false) {
     std::string out = std::format("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n"
-                                  "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\n"
+                                  "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: {}\r\n"
                                   "Connection: close\r\n{}{}\r\n",
                                   code, type, body.size(),
+                                  crossOriginResource ? "cross-origin" : "same-origin",
                                   code.starts_with("405") ? "Allow: GET, HEAD\r\n" : "",
                                   extraHeaders);
     if (!headOnly) out.append(body);
@@ -339,7 +341,7 @@ void route(Client& client, const Cameras& cameras) {
         if (bytes.empty()) {
             client.output = response("404 Not Found", text, {}, client.headOnly);
         } else {
-            client.output = response("200 OK", "audio/mpeg", bytes, client.headOnly, kDlnaMp3Headers);
+            client.output = response("200 OK", "audio/mpeg", bytes, client.headOnly, kDlnaMp3Headers, true);
         }
     } else if (path == "/api/snapshot" || path == "/api/snapshot.jpg" || path == "/api/stream") {
         const auto query = target.substr(path.size());
@@ -401,7 +403,7 @@ bool service(Client& client, const Cameras& cameras, std::vector<CachedJpeg>& ca
                                         saved.bytes.size()) + saved.bytes + "\r\n";
             client.nextFrame = now + kFrameMs;
         } else {
-            client.output = response("200 OK", "image/jpeg", saved.bytes, client.headOnly, kDlnaJpegHeaders);
+            client.output = response("200 OK", "image/jpeg", saved.bytes, client.headOnly, kDlnaJpegHeaders, true);
         }
     }
     const int sent = send(client.socket,client.output.data()+client.sent,

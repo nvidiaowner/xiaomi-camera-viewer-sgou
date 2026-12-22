@@ -164,6 +164,7 @@ void endpoints() {
     const auto headImg = fetch(port,"/api/snapshot.jpg?camera=0&t=12345","HEAD");
     check(headImg.starts_with("HTTP/1.1 200") &&
           headImg.find("Content-Type: image/jpeg") != headImg.npos &&
+          headImg.find("Cross-Origin-Resource-Policy: cross-origin") != headImg.npos &&
           headImg.find("transferMode.dlna.org: Interactive") != headImg.npos &&
           body(headImg).empty(), "DLNA HEAD snapshot.jpg");
     const auto getJpg = fetch(port,"/api/snapshot.jpg?camera=0&t=12345","GET");
